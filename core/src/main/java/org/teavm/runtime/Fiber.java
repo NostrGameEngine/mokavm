@@ -263,9 +263,17 @@ public final class Fiber {
         }
         lastPendingCall = pendingCall;
 
-        fiber.state = STATE_SUSPENDING;
         pendingCall.callback = new AsyncCallbackImpl(pendingCall, javaThread, fiber);
-        call.run(pendingCall.callback);
+        // Keep fiber.state == STATE_RUNNING while call.run() executes so that any
+        // coroutine-transformed helper invoked inside call.run() does not mistake
+        // the pending outer suspension for a suspension of its own callee.
+        try {
+            call.run(pendingCall.callback);
+        } catch (Throwable e) {
+            pendingCall.callback.removePendingCall();
+            throw e;
+        }
+        fiber.state = STATE_SUSPENDING;
         return null;
     }
 

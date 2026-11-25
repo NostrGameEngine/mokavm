@@ -1657,6 +1657,7 @@ public class WasmGCInstructionGenerationVisitor implements StatementVisitor, Exp
         var oldBuilder = builder;
 
         var buildersToClose = new ArrayList<WasmInstructionBuilder>();
+        var throwableStruct = context.classInfoProvider().getClassInfo("java.lang.Throwable").getStructure();
         var throwableType = (WasmType.Reference) context.typeMapper().mapType(ValueType.object("java.lang.Throwable"));
         var dispatchBlock = new WasmBlock(false);
         var dispatchBlockBuilder = dispatchBlock.getBody().builder();
@@ -1679,7 +1680,12 @@ public class WasmGCInstructionGenerationVisitor implements StatementVisitor, Exp
             if (exType == null) {
                 exType = "java.lang.Throwable";
             }
-            var exceptionType = (WasmType.Reference) context.classInfoProvider().getClassInfo(exType).getType();
+            var exceptionClassInfo = context.classInfoProvider().getClassInfo(exType);
+            var exceptionStruct = exceptionClassInfo.getStructure();
+            if (exceptionStruct == null || !throwableStruct.isSupertypeOf(exceptionStruct)) {
+                continue;
+            }
+            var exceptionType = (WasmType.Reference) exceptionClassInfo.getType();
             typeConsumer.accept(exceptionType);
             var catchBlock = new WasmBlock(false);
             catchBlock.getBody().add(innerInsnList.getBreakTarget());

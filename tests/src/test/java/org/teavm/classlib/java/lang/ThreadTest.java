@@ -30,6 +30,192 @@ import org.teavm.junit.TeaVMTest;
 @EachTestCompiledSeparately
 public class ThreadTest {
     @Test
+    public void waitTimeoutAndNotifyAllWorkerLoop() throws InterruptedException {
+        java.util.LinkedList<Runnable> tasks = new java.util.LinkedList<>();
+        boolean[] running = { true };
+        AtomicInteger executed = new AtomicInteger();
+        Thread worker = new Thread(() -> {
+            while (running[0]) {
+                Runnable task = null;
+                synchronized (tasks) {
+                    if (tasks.isEmpty()) {
+                        try {
+                            tasks.wait(50);
+                        } catch (InterruptedException e) {
+                            break;
+                        }
+                        continue;
+                    }
+                    task = tasks.removeFirst();
+                }
+                if (task != null) {
+                    task.run();
+                }
+            }
+        });
+        worker.setDaemon(true);
+        worker.start();
+
+        // Let worker hit wait(50) timeout at least twice before notifying
+        Thread.sleep(130);
+
+        for (int i = 0; i < 3; i++) {
+            new Thread(() -> {
+                synchronized (tasks) {
+                    tasks.add(executed::incrementAndGet);
+                    tasks.notifyAll();
+                }
+            }).start();
+            Thread.sleep(30);
+        }
+
+        long deadline = System.currentTimeMillis() + 1500;
+        while (executed.get() < 3 && System.currentTimeMillis() < deadline) {
+            Thread.sleep(10);
+        }
+        running[0] = false;
+        assertEquals(3, executed.get(), "Worker loop must execute tasks after wait(timeout) and notifyAll()");
+    }
+
+    static class TestExecutorThread {
+        private final java.util.LinkedList<Runnable> tasks = new java.util.LinkedList<>();
+        private volatile boolean running;
+
+        public void start() {
+            if (running) {
+                return;
+            }
+            running = true;
+            Thread t = new Thread(() -> {
+                while (running) {
+                    Runnable task = null;
+                    synchronized (tasks) {
+                        if (tasks.isEmpty()) {
+                            try {
+                                tasks.wait(100);
+                            } catch (InterruptedException e) {
+                                e.printStackTrace();
+                            }
+                            continue;
+                        }
+                        if (!tasks.isEmpty()) {
+                            task = tasks.removeFirst();
+                        }
+                    }
+                    try {
+                        if (task != null) {
+                            task.run();
+                        }
+                    } catch (Throwable e) {
+                        e.printStackTrace();
+                    }
+                }
+            });
+            t.start();
+        }
+
+        public void execute(Runnable command) {
+            Thread t = new Thread(() -> {
+                synchronized (tasks) {
+                    tasks.add(command);
+                    tasks.notifyAll();
+                }
+            });
+            t.start();
+        }
+
+        public void close() {
+            running = false;
+        }
+    }
+
+    @Test
+    public void scheduledExecutorExactPattern() throws InterruptedException {
+        TestExecutorThread exec = new TestExecutorThread();
+        exec.start();
+        AtomicInteger executed = new AtomicInteger();
+        // Immediate execute (before first 100ms timeout)
+        exec.execute(executed::incrementAndGet);
+        Thread.sleep(150);
+        // After 100ms timeout
+        exec.execute(executed::incrementAndGet);
+        exec.execute(executed::incrementAndGet);
+        long deadline = System.currentTimeMillis() + 2000;
+        while (executed.get() < 3 && System.currentTimeMillis() < deadline) {
+            Thread.sleep(10);
+        }
+        exec.close();
+        assertEquals(3, executed.get(), "ExecutorThread must run all 3 tasks");
+    }
+
+    @Test
+    public void waitTimeoutWithAsyncQueueReachable() throws InterruptedException {
+        java.util.concurrent.ArrayBlockingQueue<String> blockingQueue =
+                new java.util.concurrent.ArrayBlockingQueue<>(2);
+        blockingQueue.put("seed");
+        assertEquals("seed", blockingQueue.take());
+
+        TestExecutorThread exec = new TestExecutorThread();
+        exec.start();
+        AtomicInteger executed = new AtomicInteger();
+        Thread.sleep(150);
+        exec.execute(executed::incrementAndGet);
+        exec.execute(executed::incrementAndGet);
+        long deadline = System.currentTimeMillis() + 2000;
+        while (executed.get() < 2 && System.currentTimeMillis() < deadline) {
+            Thread.sleep(10);
+        }
+        exec.close();
+        assertEquals(2, executed.get(),
+                "wait(timeout) and monitorEnterWait must work when ArrayBlockingQueue is reachable");
+    }
+
+    @Test
+    public void nonAsyncSynchronizedContendsWithSuspendingHolder() throws InterruptedException {
+        Object lock = new Object();
+        AtomicInteger entered = new AtomicInteger();
+        Thread contender = new Thread(() -> {
+            synchronized (lock) {
+                entered.incrementAndGet();
+            }
+        });
+        synchronized (lock) {
+            contender.start();
+            Thread.sleep(80);
+            assertEquals(0, entered.get());
+        }
+        contender.join(2000);
+        assertEquals(1, entered.get(), "Non-async synchronized block must suspend instead of throwing");
+    }
+
+    @Test
+    public void waitTimeoutThenSingleNotify() throws InterruptedException {
+        Object lock = new Object();
+        AtomicInteger wokeByNotify = new AtomicInteger();
+        Thread waiter = new Thread(() -> {
+            synchronized (lock) {
+                try {
+                    // First wait times out, leaving an expired listener if not cleaned up
+                    lock.wait(30);
+                    // Second wait blocks until single notify()
+                    lock.wait(5000);
+                    wokeByNotify.incrementAndGet();
+                } catch (InterruptedException e) {
+                    e.printStackTrace();
+                }
+            }
+        });
+        waiter.setDaemon(true);
+        waiter.start();
+        Thread.sleep(120);
+        synchronized (lock) {
+            lock.notify();
+        }
+        waiter.join(1500);
+        assertEquals(1, wokeByNotify.get(), "Single notify() must wake waiter after earlier timed-out wait()");
+    }
+
+    @Test
     public void monitorHandoffRetainsAllWaitingThreads() throws InterruptedException {
         Object gate = new Object();
         List<Integer> completed = new ArrayList<>();

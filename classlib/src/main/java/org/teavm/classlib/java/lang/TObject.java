@@ -16,7 +16,6 @@
 package org.teavm.classlib.java.lang;
 
 import java.util.ArrayDeque;
-import java.util.Queue;
 import org.teavm.backend.wasm.runtime.WasmGCSupport;
 import org.teavm.classlib.PlatformDetector;
 import org.teavm.dependency.PluggableDependency;
@@ -47,8 +46,8 @@ public class TObject {
     static class Monitor {
         static final int MASK = 0x80000000;
 
-        Queue<PlatformRunnable> enteringThreads;
-        Queue<NotifyListener> notifyListeners;
+        ArrayDeque<PlatformRunnable> enteringThreads;
+        ArrayDeque<NotifyListener> notifyListeners;
         TThread owner;
         int count;
         int id;
@@ -60,6 +59,8 @@ public class TObject {
 
     interface NotifyListener extends PlatformRunnable, EventQueue.Event {
         boolean expired();
+
+        boolean isExpired();
     }
 
     static void monitorEnterSync(TObject o) {
@@ -129,6 +130,7 @@ public class TObject {
         TThread thread = TThread.currentThread();
         if (o.monitor == null) {
             createMonitor(o);
+            o.monitor.owner = thread;
             TThread.setCurrentThread(thread);
             o.monitor.count += count;
             callback.complete(null);
@@ -195,10 +197,22 @@ public class TObject {
         }
     }
 
+    private static void pruneExpiredListeners(ArrayDeque<NotifyListener> listeners) {
+        while (!listeners.isEmpty() && listeners.peekFirst().isExpired()) {
+            listeners.removeFirst();
+        }
+    }
+
     final boolean isEmptyMonitor() {
         Monitor monitor = this.monitor;
         if (monitor == null) {
             return true;
+        }
+        if (monitor.notifyListeners != null) {
+            pruneExpiredListeners(monitor.notifyListeners);
+            if (monitor.notifyListeners.isEmpty()) {
+                monitor.notifyListeners = null;
+            }
         }
         if (monitor.owner == null
                 && (monitor.enteringThreads == null || monitor.enteringThreads.isEmpty())
@@ -474,6 +488,8 @@ public class TObject {
         var listener = new NotifyListenerImpl(this, callback, monitor.count);
         if (monitor.notifyListeners == null) {
             monitor.notifyListeners = new ArrayDeque<>();
+        } else {
+            pruneExpiredListeners(monitor.notifyListeners);
         }
         monitor.notifyListeners.add(listener);
         TThread.currentThread().interruptHandler = listener;
@@ -510,6 +526,11 @@ public class TObject {
         }
 
         @Override
+        public boolean isExpired() {
+            return expired;
+        }
+
+        @Override
         public void onTimer() {
             if (PlatformDetector.isLowLevel() || PlatformDetector.isWebAssemblyGC()) {
                 EventQueue.offer(() -> {
@@ -532,6 +553,7 @@ public class TObject {
                 return;
             }
             performed = true;
+            expired = true;
             if (timerId >= 0) {
                 if (PlatformDetector.isLowLevel() || PlatformDetector.isWebAssemblyGC()) {
                     EventQueue.kill(timerId);
@@ -550,6 +572,7 @@ public class TObject {
                 return;
             }
             performed = true;
+            expired = true;
             if (timerId >= 0) {
                 if (PlatformDetector.isLowLevel() || PlatformDetector.isWebAssemblyGC()) {
                     EventQueue.kill(timerId);
