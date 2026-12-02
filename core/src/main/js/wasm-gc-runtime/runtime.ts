@@ -135,7 +135,7 @@ export function defaults(
     imports: Record<string, unknown>,
     userExports: Record<string, unknown>,
     stringBuiltins: boolean,
-    schedulerOptions?: SchedulerOptions,
+    schedulerOrExit?: SchedulerOptions | ((code: number) => void),
     onExit?: (code: number) => void
 ): DefaultsResult {
     const context: Context = {
@@ -143,7 +143,7 @@ export function defaults(
         userExports,
         stackDeobfuscator: null,
         killedWithCode: null,
-        onExit: onExit ?? null
+        onExit: (typeof schedulerOrExit === "function" ? schedulerOrExit : onExit) ?? null
     };
     if (!stringBuiltins) {
         stringImports(imports);
@@ -151,6 +151,7 @@ export function defaults(
     dateImports(imports);
     consoleImports(imports);
     coreImports(imports, context);
+    const schedulerOptions = typeof schedulerOrExit === "function" ? undefined : schedulerOrExit;
     imports.teavmAsync = createScheduler(schedulerOptions, () => context.killedWithCode !== null);
     jsoImports(imports, context, stringBuiltins);
     imports.teavmMath = Math;
