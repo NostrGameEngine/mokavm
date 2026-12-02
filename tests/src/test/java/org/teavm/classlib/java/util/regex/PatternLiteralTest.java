@@ -78,6 +78,9 @@ public class PatternLiteralTest {
         check(Pattern.compile("a\\B"), "a\\B");
         check(Pattern.compile(".+"), ".+");
         check(Pattern.compile("(?s).+"), "(?s).+");
+        check(Pattern.compile("a.*?a"), "a.*?a");
+        check(Pattern.compile("(?s)l.+?\\d"), "(?s)l.+?\\d");
+        check(Pattern.compile("[^a-z ]*?\\d"), "[^a-z ]*?\\d");
         check(Pattern.compile("\\Aa|c\\z"), "\\Aa|c\\z");
         check(Pattern.compile("\\Ga"), "\\Ga");
         check(Pattern.compile("[\\p{L}]+"), "[\\p{L}]+");
@@ -91,6 +94,15 @@ public class PatternLiteralTest {
         check(Pattern.compile("(a)|(b)"), "(a)|(b)");
         check(Pattern.compile("(\\w)\\1"), "(\\w)\\1");
         check(Pattern.compile("\\p{javaLowerCase}+"), "\\p{javaLowerCase}+");
+        check(Pattern.compile("[a-z]+[0-9]+"), "[a-z]+[0-9]+");
+        check(Pattern.compile("[a-z]+[a-c]\\d"), "[a-z]+[a-c]\\d");
+        check(Pattern.compile("\\d+\\.\\d+"), "\\d+\\.\\d+");
+        check(Pattern.compile("[^,]+,"), "[^,]+,");
+        check(Pattern.compile("[\\w.]+@[^@\\s]+\\.com"), "[\\w.]+@[^@\\s]+\\.com");
+        check(Pattern.compile("foo|bar|baz\\d"), "foo|bar|baz\\d");
+        check(Pattern.compile("(?:a|ab)c"), "(?:a|ab)c");
+        check(Pattern.compile("\\d{2,4}-[a-z]+?\\b"), "\\d{2,4}-[a-z]+?\\b");
+        check(Pattern.compile("[a-z]*+\\d?+x"), "[a-z]*+\\d?+x");
     }
 
     @Test
@@ -154,6 +166,30 @@ public class PatternLiteralTest {
             }
         }
         assertEquals(List.of("a", "b", "c"), List.of(new Splitter() { }.split("a, b,c")));
+    }
+
+    @Test
+    public void splitBySingleChar() {
+        var inputs = List.of("", ",", ",,", "a", "a,b", ",a,b", "a,b,", "a,,b,,", ",,a,,", "abc", "a,b,c,d");
+        for (var input : inputs) {
+            for (var limit = -1; limit <= 5; ++limit) {
+                var expected = List.of(Pattern.compile(dynamic(",")).split(input, limit));
+                assertEquals(expected, List.of(input.split(",", limit)), "Literal split of " + input + " " + limit);
+                assertEquals(expected, List.of(input.split(dynamic(","), limit)),
+                        "Dynamic split of " + input + " " + limit);
+            }
+            var expected = List.of(Pattern.compile(dynamic(",")).split(input));
+            assertEquals(expected, List.of(input.split(",")), "Literal split of " + input);
+            assertEquals(expected, List.of(input.split(dynamic(","))), "Dynamic split of " + input);
+
+            var dotted = input.replace(',', '.');
+            expected = List.of(Pattern.compile(dynamic("\\.")).split(dotted));
+            assertEquals(expected, List.of(dotted.split("\\.")), "Literal split of " + dotted);
+            assertEquals(expected, List.of(dotted.split(dynamic("\\."))), "Dynamic split of " + dotted);
+            assertEquals(List.of(dotted.split(dynamic(".")).length), List.of(dotted.split(".").length));
+        }
+        assertEquals(List.of("a", "c"), List.of("abc".split(dynamic("\\Qb\\E"))));
+        assertEquals(List.of("", "", "bc"), List.of("aabc".split("\\w", 3)));
     }
 
     @Test

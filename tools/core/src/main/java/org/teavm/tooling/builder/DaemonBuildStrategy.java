@@ -51,6 +51,7 @@ public class DaemonBuildStrategy implements BuildStrategy {
     private final String[] daemonClassPath;
     private final int processMemory;
     private final int debugPort;
+    private boolean asyncEnabled = true;
     private final List<String> args = new ArrayList<>();
     private TeaVMProgressListener progressListener;
     private TeaVMToolLog log = new EmptyTeaVMToolLog();
@@ -295,6 +296,11 @@ public class DaemonBuildStrategy implements BuildStrategy {
     }
 
     @Override
+    public void setAsyncEnabled(boolean asyncEnabled) {
+        this.asyncEnabled = asyncEnabled;
+    }
+
+    @Override
     public BuildResult build() throws BuildException {
         var command = new ArrayList<String>();
         command.add(javaCommand);
@@ -308,6 +314,9 @@ public class DaemonBuildStrategy implements BuildStrategy {
         }
         command.add(BuildDaemon.class.getName());
         command.addAll(args);
+        if (asyncEnabled) {
+            command.add("--async-enabled");
+        }
 
         Process process;
         try {

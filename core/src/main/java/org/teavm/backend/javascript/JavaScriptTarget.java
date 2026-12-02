@@ -47,6 +47,8 @@ import org.teavm.backend.javascript.codegen.OutputSourceWriterBuilder;
 import org.teavm.backend.javascript.codegen.RememberedSource;
 import org.teavm.backend.javascript.codegen.RememberingSourceWriter;
 import org.teavm.backend.javascript.codegen.SourceWriter;
+import org.teavm.backend.javascript.intrinsics.eventqueue.EventQueueDependencyListener;
+import org.teavm.backend.javascript.intrinsics.eventqueue.EventQueueGenerator;
 import org.teavm.backend.javascript.intrinsics.ref.ReferenceQueueGenerator;
 import org.teavm.backend.javascript.intrinsics.ref.ReferenceQueueTransformer;
 import org.teavm.backend.javascript.intrinsics.ref.WeakReferenceDependencyListener;
@@ -99,6 +101,7 @@ import org.teavm.model.instructions.InvokeInstruction;
 import org.teavm.model.instructions.RaiseInstruction;
 import org.teavm.model.instructions.StringConstantInstruction;
 import org.teavm.model.transformation.BoundCheckInsertion;
+import org.teavm.model.transformation.DivisionCheckInsertion;
 import org.teavm.model.transformation.NullCheckFilter;
 import org.teavm.model.transformation.NullCheckInsertion;
 import org.teavm.model.util.DefaultVariableCategoryProvider;
@@ -135,6 +138,7 @@ public class JavaScriptTarget implements TeaVMTarget, TeaVMJavaScriptHost {
     private List<MethodContributor> forcedFunctionMethods = new ArrayList<>();
     private boolean strict;
     private BoundCheckInsertion boundCheckInsertion = new BoundCheckInsertion();
+    private DivisionCheckInsertion divisionCheckInsertion = new DivisionCheckInsertion();
     private NullCheckInsertion nullCheckInsertion = new NullCheckInsertion(NullCheckFilter.EMPTY);
     private final Map<String, String> importedModules = new LinkedHashMap<>();
     private JavaScriptTemplateFactory templateFactory;
@@ -173,6 +177,10 @@ public class JavaScriptTarget implements TeaVMTarget, TeaVMJavaScriptHost {
         var refQueueGenerator = new ReferenceQueueGenerator();
         methodGenerators.put(new MethodReference(ReferenceQueue.class, "<init>", void.class), refQueueGenerator);
         methodGenerators.put(new MethodReference(ReferenceQueue.class, "poll", Reference.class), refQueueGenerator);
+
+        var eventQueueGenerator = new EventQueueGenerator(templateFactory);
+        methodGenerators.put(EventQueueGenerator.OFFER, eventQueueGenerator);
+        methodGenerators.put(EventQueueGenerator.KILL, eventQueueGenerator);
     }
 
     @Override
@@ -289,17 +297,9 @@ public class JavaScriptTarget implements TeaVMTarget, TeaVMJavaScriptHost {
         exceptionCons.use();
 
         if (strict) {
-            exceptionCons = dependencyAnalyzer.linkMethod(new MethodReference(
-                    ArrayIndexOutOfBoundsException.class, "<init>", void.class));
-            exceptionCons.getVariable(0).propagate(dependencyAnalyzer.getClassType(
-                    ArrayIndexOutOfBoundsException.class.getName()));
-            exceptionCons.use();
-
-            exceptionCons = dependencyAnalyzer.linkMethod(new MethodReference(
-                    NullPointerException.class, "<init>", void.class));
-            exceptionCons.getVariable(0).propagate(dependencyAnalyzer.getClassType(
-                    NullPointerException.class.getName()));
-            exceptionCons.use();
+            BoundCheckInsertion.contributeDependencies(dependencyAnalyzer);
+            DivisionCheckInsertion.contributeDependencies(dependencyAnalyzer);
+            NullCheckInsertion.contributeDependencies(dependencyAnalyzer);
 
             exceptionCons = dependencyAnalyzer.linkMethod(new MethodReference(
                     ClassCastException.class, "<init>", void.class));
@@ -326,6 +326,7 @@ public class JavaScriptTarget implements TeaVMTarget, TeaVMJavaScriptHost {
         });
 
         dependencyAnalyzer.addDependencyListener(new WeakReferenceDependencyListener());
+        dependencyAnalyzer.addDependencyListener(new EventQueueDependencyListener());
         dependencyAnalyzer.addDependencyListener(reflection);
     }
 
@@ -372,6 +373,7 @@ public class JavaScriptTarget implements TeaVMTarget, TeaVMJavaScriptHost {
     public void beforeOptimizations(Program program, MethodReader method) {
         if (strict) {
             boundCheckInsertion.transformProgram(program, method.getReference());
+            divisionCheckInsertion.transformProgram(program, method.getReference());
         }
     }
 
@@ -447,6 +449,7 @@ public class JavaScriptTarget implements TeaVMTarget, TeaVMJavaScriptHost {
         renderer.renderStringConstants();
         renderer.renderCompatibilityStubs();
         emitMainMethod(classes, rememberingWriter);
+        emitRuntimeApi(rememberingWriter);
 
         for (var listener : rendererListeners) {
             listener.complete();
@@ -505,6 +508,19 @@ public class JavaScriptTarget implements TeaVMTarget, TeaVMJavaScriptHost {
         printStats(sourceWriter, totalSize);
     }
 
+    private void emitRuntimeApi(SourceWriter writer) {
+        var exitMethod = controller.getDependencyInfo().getMethod(new MethodReference(System.class, "exit",
+                int.class, void.class));
+        if (exitMethod == null || !exitMethod.isUsed()) {
+            return;
+        }
+        var alias = "$rt_export_teavmRuntime";
+        writer.startVariableDeclaration().appendFunction(alias)
+                .appendFunction("$rt_runtimeApi").append("()").endDeclaration();
+        exports.add(new ExportedDeclaration(w -> w.appendFunction(alias),
+                n -> n.functionName(alias), "teavmRuntime"));
+    }
+
     private void emitMainMethod(ClassReaderSource classes, SourceWriter writer) {
         var alias = "$rt_export_main";
         var ref = new MethodReference(controller.getEntryPoint(), TeaVM.MAIN_METHOD_DESC);
@@ -519,7 +535,7 @@ public class JavaScriptTarget implements TeaVMTarget, TeaVMJavaScriptHost {
             ref = new MethodReference(controller.getEntryPoint(), TeaVM.SHORT_MAIN_METHOD_DESC);
             mainMethod = classes.resolve(ref);
             if (mainMethod != null) {
-                instanceEntryPoint = true;
+                instanceEntryPoint = !mainMethod.hasModifier(ElementModifier.STATIC);
                 hasMainMethod = true;
             }
         }

@@ -149,6 +149,9 @@ public class ClassGenerator {
         var result = new ArrayList<MethodReader>();
         if (cls != null) {
             for (var method : cls.getMethods()) {
+                if (method.hasModifier(ElementModifier.STATIC)) {
+                    continue;
+                }
                 if (context.getDependencies().getMethod(method.getReference()) != null) {
                     result.add(method);
                 }
@@ -803,7 +806,7 @@ public class ClassGenerator {
 
             if (cls != null && needsData(cls)) {
                 String structName = context.getNames().forClass(className);
-                sizeExpr = "(int32_t) (intptr_t) TEAVM_ALIGN(sizeof(" + structName + "), sizeof(void*))";
+                sizeExpr = "(int32_t) (intptr_t) TEAVM_ALIGN(sizeof(" + structName + "), 8)";
             } else {
                 sizeExpr = "0";
             }

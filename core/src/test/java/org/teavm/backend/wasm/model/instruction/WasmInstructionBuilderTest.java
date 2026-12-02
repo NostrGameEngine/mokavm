@@ -24,53 +24,54 @@ import org.teavm.backend.wasm.model.WasmType;
 
 public class WasmInstructionBuilderTest {
     @Test
-    public void referenceSetAndGetPreservesSpecificValueType() {
-        var baseType = new WasmStructure("Base");
-        var derivedType = new WasmStructure("Derived");
-        derivedType.setSupertype(baseType);
-        var local = new WasmLocal(baseType.getReference());
+    public void referenceSetAndGetPreservesPreciseLocalType() {
+        var derivedType = new WasmStructure("Derived").getReference();
+        var local = new WasmLocal(derivedType);
         var instructions = new WasmInstructionList();
-        var builder = new WasmInstructionBuilder(instructions);
-        builder.typeInference.typeStack.add(derivedType.getReference());
+        var builder = instructions.builder();
+        builder.nullConst(derivedType).setLocal(local).getLocal(local);
 
-        builder.setLocal(local).getLocal(local);
-
-        assertTrue(instructions.getFirst() instanceof WasmTeeLocal);
-        assertTrue(instructions.getLast() instanceof WasmCast);
-        assertSame(derivedType.getReference(), builder.typeInference.typeStack.get(0));
+        assertTrue(instructions.getLast() instanceof WasmTeeLocal);
+        var inference = new WasmTypeInference();
+        for (var instruction : instructions) {
+            instruction.acceptVisitor(inference);
+        }
+        assertSame(derivedType, inference.typeStack.get(0));
     }
 
     @Test
     public void numericSetAndGetStillUsesTeeLocal() {
         var local = new WasmLocal(WasmType.INT32);
         var instructions = new WasmInstructionList();
-        var builder = new WasmInstructionBuilder(instructions);
-        builder.typeInference.typeStack.add(WasmType.INT32);
+        instructions.builder().i32Const(1).setLocal(local).getLocal(local);
 
-        builder.setLocal(local).getLocal(local);
-
-        assertSame(instructions.getFirst(), instructions.getLast());
-        assertTrue(instructions.getFirst() instanceof WasmTeeLocal);
-        assertSame(WasmType.INT32, builder.typeInference.typeStack.get(0));
+        assertTrue(instructions.getLast() instanceof WasmTeeLocal);
+        var inference = new WasmTypeInference();
+        for (var instruction : instructions) {
+            instruction.acceptVisitor(inference);
+        }
+        assertSame(WasmType.INT32, inference.typeStack.get(0));
     }
 
     @Test
-    public void doesNotReuseValueTypeAfterAnExternallyAddedSetLocal() {
+    public void replacingAStoreDoesNotRetainThePreviousValueType() {
         var baseType = new WasmStructure("Base");
         var derivedType = new WasmStructure("Derived");
         derivedType.setSupertype(baseType);
         var local = new WasmLocal(baseType.getReference());
         var instructions = new WasmInstructionList();
-        var builder = new WasmInstructionBuilder(instructions);
-        builder.typeInference.typeStack.add(derivedType.getReference());
-        builder.setLocal(local);
+        var builder = instructions.builder();
+        builder.nullConst(derivedType.getReference()).setLocal(local);
 
         instructions.clear();
+        builder.nullConst(baseType.getReference());
         instructions.add(new WasmSetLocal(local));
-        builder.typeInference.typeStack.add(baseType.getReference());
         builder.getLocal(local);
 
-        assertTrue(instructions.getFirst() instanceof WasmSetLocal);
-        assertTrue(instructions.getLast() instanceof WasmGetLocal);
+        var inference = new WasmTypeInference();
+        for (var instruction : instructions) {
+            instruction.acceptVisitor(inference);
+        }
+        assertSame(baseType.getReference(), inference.typeStack.get(0));
     }
 }

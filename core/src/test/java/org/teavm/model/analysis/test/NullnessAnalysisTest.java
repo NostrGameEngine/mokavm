@@ -75,6 +75,11 @@ public class NullnessAnalysisTest {
     }
 
     @Test
+    public void dereferenceInHandler() {
+        test();
+    }
+
+    @Test
     public void loop() {
         test();
     }
@@ -101,6 +106,11 @@ public class NullnessAnalysisTest {
 
     @Test
     public void irreduciblePhiLoop() {
+        test();
+    }
+
+    @Test
+    public void existingExceptionPhi() {
         test();
     }
 

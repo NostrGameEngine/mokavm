@@ -79,9 +79,10 @@ public final class TMath extends TObject {
     @Unmanaged
     public static native double log(double a);
 
-    public static double log10(double a) {
-        return log(a) / 2.302585092994046 /* log_e 10 */;
-    }
+    @GeneratedBy(MathNativeGenerator.class)
+    @Import(module = "teavmMath", name = "log10")
+    @Unmanaged
+    public static native double log10(double a);
 
     @InjectedBy(MathNativeGenerator.class)
     @Import(name = "sqrt")
@@ -847,6 +848,22 @@ public final class TMath extends TObject {
     }
 
     public static double hypot(double x, double y) {
+        if (TDouble.isInfinite(x) || TDouble.isInfinite(y)) {
+            return TDouble.POSITIVE_INFINITY;
+        }
+        x = abs(x);
+        y = abs(y);
+        double max = x > y ? x : y;
+        if (max > 0x1p500) {
+            x *= 0x1p-600;
+            y *= 0x1p-600;
+            return sqrt(x * x + y * y) * 0x1p600;
+        }
+        if (max < 0x1p-500) {
+            x *= 0x1p600;
+            y *= 0x1p600;
+            return sqrt(x * x + y * y) * 0x1p-600;
+        }
         return sqrt(x * x + y * y);
     }
 
@@ -881,15 +898,15 @@ public final class TMath extends TObject {
     }
 
     public static double nextAfter(double start, double direction) {
-        if (start == direction) {
+        if (start == direction || TDouble.isNaN(direction)) {
             return direction;
         }
         return direction > start ? nextUp(start) : nextDown(start);
     }
 
     public static float nextAfter(float start, double direction) {
-        if (start == direction) {
-            return start;
+        if (start == direction || TDouble.isNaN(direction)) {
+            return (float) direction;
         }
         return direction > start ? nextUp(start) : nextDown(start);
     }

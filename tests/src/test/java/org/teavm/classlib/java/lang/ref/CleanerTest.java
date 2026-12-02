@@ -20,6 +20,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.lang.ref.Cleaner;
 import org.junit.jupiter.api.Test;
 import org.teavm.classlib.support.GCSupport;
+import org.teavm.junit.AsyncEnabled;
 import org.teavm.junit.EachTestCompiledSeparately;
 import org.teavm.junit.SkipPlatform;
 import org.teavm.junit.TeaVMTest;
@@ -79,6 +80,7 @@ public class CleanerTest {
     }
 
     @Test
+    @AsyncEnabled
     @SkipPlatform(TestPlatform.JAVASCRIPT)
     public void gcTriggersClean() throws InterruptedException {
         var cleaner = Cleaner.create();

@@ -725,7 +725,12 @@ public final class TCollections extends TObject {
         }
     }
 
-    public static <K, V> TMap<K, V> unmodifiableMap(final TMap<? extends K, ? extends V> m) {
+    public static <T> TSortedSet<T> unmodifiableSortedSet(TSortedSet<T> s) {
+        TObjects.requireNonNull(s);
+        return new TUnmodifiableSortedSet<>(s);
+    }
+
+    public static <K, V> TMap<K, V> unmodifiableMap(TMap<? extends K, ? extends V> m) {
         TObjects.requireNonNull(m);
         return new TAbstractMap<>() {
             private TSet<Entry<K, V>> entries;
@@ -935,6 +940,16 @@ public final class TCollections extends TObject {
         @Override public String toString() {
             return entry.toString();
         }
+    }
+
+    public static <K, V> TSequencedMap<K, V> unmodifiableSequencedMap(TSequencedMap<? extends K, ? extends V> m) {
+        TObjects.requireNonNull(m);
+        return new TUnmodifiableSequencedMap<>(m);
+    }
+
+    public static <K, V> TSortedMap<K, V> unmodifiableSortedMap(TSortedMap<K, ? extends V> m) {
+        TObjects.requireNonNull(m);
+        return new TUnmodifiableSortedMap<>(m);
     }
 
     public static <T> TCollection<T> synchronizedCollection(TCollection<T> c) {

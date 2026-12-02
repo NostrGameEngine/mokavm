@@ -23,8 +23,19 @@ public final class VariableEscapeAnalyzer {
     }
 
     public static boolean[] findEscapingVariables(Program program) {
+        return findEscapingVariables(program, true);
+    }
+
+    /**
+     * @param preliminary if {@code true}, the program is optimized before explicit checks (division by zero,
+     *     null, bounds, class initialization) are inserted, so instructions with implicit effects are kept: integer
+     *     divisions, field reads, array length and array element reads (may throw on null or out of bounds;
+     *     static reads trigger class initialization). If {@code false}, the checks were already inserted
+     *     (or are not needed), so such instructions can be eliminated when unused.
+     */
+    public static boolean[] findEscapingVariables(Program program, boolean preliminary) {
         boolean[] escaping = new boolean[program.variableCount()];
-        InstructionAnalyzer analyzer = new InstructionAnalyzer(escaping);
+        InstructionAnalyzer analyzer = new InstructionAnalyzer(escaping, preliminary);
         for (int i = 0; i < program.basicBlockCount(); ++i) {
             BasicBlock block = program.basicBlockAt(i);
             for (Instruction insn : block) {
@@ -36,9 +47,32 @@ public final class VariableEscapeAnalyzer {
 
     private static class InstructionAnalyzer extends AbstractInstructionVisitor {
         private boolean[] escaping;
+        private boolean preliminary;
 
-        InstructionAnalyzer(boolean[] escaping) {
+        InstructionAnalyzer(boolean[] escaping, boolean preliminary) {
             this.escaping = escaping;
+            this.preliminary = preliminary;
+        }
+
+        @Override
+        public void visit(BinaryInstruction insn) {
+            // Integer division may throw ArithmeticException (or trap), so it can't be removed
+            // even if its result is unused
+            switch (insn.getOperation()) {
+                case DIVIDE_CHECKED:
+                case MODULO_CHECKED:
+                    escaping[insn.getReceiver().getIndex()] = true;
+                    break;
+                case DIVIDE:
+                case MODULO:
+                    if (preliminary && (insn.getOperandType() == NumericOperandType.INT
+                            || insn.getOperandType() == NumericOperandType.LONG)) {
+                        escaping[insn.getReceiver().getIndex()] = true;
+                    }
+                    break;
+                default:
+                    break;
+            }
         }
 
         @Override
@@ -67,6 +101,27 @@ public final class VariableEscapeAnalyzer {
         @Override
         public void visit(RaiseInstruction insn) {
             escaping[insn.getException().getIndex()] = true;
+        }
+
+        @Override
+        public void visit(GetFieldInstruction insn) {
+            if (preliminary) {
+                escaping[insn.getReceiver().getIndex()] = true;
+            }
+        }
+
+        @Override
+        public void visit(ArrayLengthInstruction insn) {
+            if (preliminary) {
+                escaping[insn.getReceiver().getIndex()] = true;
+            }
+        }
+
+        @Override
+        public void visit(GetElementInstruction insn) {
+            if (preliminary) {
+                escaping[insn.getReceiver().getIndex()] = true;
+            }
         }
 
         @Override

@@ -151,3 +151,16 @@ test('instances are isolated and budgets validated', () => withClock(clock => {
         assert.throws(() => createScheduler({ timeSliceMillis: value }), RangeError);
     }
 }));
+
+test('exit stops ready and delayed callbacks in the exiting instance', () => withClock(clock => {
+    let exited = false;
+    const scheduler = createScheduler({}, () => exited);
+    const other = createScheduler();
+    let otherRan = false;
+    scheduler.offer(null, () => { exited = true; throw new Error('exit'); }, 0);
+    scheduler.offer(null, () => assert.fail('ready callback after exit'), 0);
+    scheduler.offer(null, () => assert.fail('delayed callback after exit'), 50);
+    other.offer(null, () => { otherRan = true; }, 0);
+    clock.drain();
+    assert.ok(otherRan);
+}));

@@ -16,7 +16,7 @@ interface Task {
 }
 
 /** Per-instance ready queue; deadlines control eligibility, not Java thread priority. */
-export function createScheduler(options: SchedulerOptions = {}) {
+export function createScheduler(options: SchedulerOptions = {}, hasExited = () => false) {
     const budget = options.timeSliceMillis ?? 4;
     if (!Number.isInteger(budget) || budget < 1 || budget > 100) {
         throw new RangeError("timeSliceMillis must be an integer between 1 and 100");
@@ -86,7 +86,13 @@ export function createScheduler(options: SchedulerOptions = {}) {
                 if (!task.next) tails[selected] = null;
                 tasks.delete(task.id);
                 task.next = null;
-                task.fn(task.instance);
+                if (!hasExited()) {
+                    try {
+                        task.fn(task.instance);
+                    } catch (e) {
+                        if (!hasExited()) throw e;
+                    }
+                }
                 if (now() - started >= budget) return;
             }
         } finally {

@@ -23,8 +23,11 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.io.UnsupportedEncodingException;
+import java.util.List;
 import java.util.Locale;
+import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
+import org.teavm.compiler.bootstrap.junit.platform.BootstrapWasmGCTestPlatform;
 import org.teavm.junit.EachTestCompiledSeparately;
 import org.teavm.junit.SkipPlatform;
 import org.teavm.junit.TeaVMTest;
@@ -440,6 +443,26 @@ public class StringTest {
     }
 
     @Test
+    public void isBlankWorks() {
+        assertTrue("".isBlank());
+        assertTrue("  ".isBlank());
+        assertTrue("\t\n \u2008\r\f".isBlank());
+        assertFalse(" a ".isBlank());
+        assertFalse("\u00A0".isBlank());
+    }
+
+    @Test
+    public void c1ControlCharactersSurviveStringLiterals() {
+        String s = "a\u007f\u0080\u0085\u009f\u00a0b";
+        assertEquals(7, s.length());
+        assertEquals(0x7f, s.charAt(1));
+        assertEquals(0x80, s.charAt(2));
+        assertEquals(0x85, s.charAt(3));
+        assertEquals(0x9f, s.charAt(4));
+        assertEquals(0xa0, s.charAt(5));
+    }
+
+    @Test
     public void convertedToCharArray() {
         char[] array = "123".toCharArray();
         assertEquals(3, array.length);
@@ -524,7 +547,7 @@ public class StringTest {
     private String turkish = "istanbul";
 
     @Test
-    @SkipPlatform({ TestPlatform.C, TestPlatform.WEBASSEMBLY_GC })
+    @SkipPlatform({ TestPlatform.C, TestPlatform.WEBASSEMBLY_GC, BootstrapWasmGCTestPlatform.ID })
     public void convertsCaseLocaled() {
         assertEquals(turkish, "İstanbul".toLowerCase(new Locale("tr", "TR")));
         assertEquals(common, "İstanbul".toLowerCase(Locale.US));
@@ -594,6 +617,19 @@ public class StringTest {
         assertArrayEquals(new int[] { 56178 }, String.valueOf((char) 56178).codePoints().toArray());
     }
     
+    @Test
+    public void lines() {
+        assertEquals(List.of(), "".lines().collect(Collectors.toList()));
+        assertEquals(List.of("abc"), "abc".lines().collect(Collectors.toList()));
+        assertEquals(List.of("abc"), "abc\n".lines().collect(Collectors.toList()));
+        assertEquals(List.of(""), "\n".lines().collect(Collectors.toList()));
+        assertEquals(List.of("", ""), "\n\n".lines().collect(Collectors.toList()));
+        assertEquals(List.of("a", "b", "", "c", "d"), "a\nb\r\n\rc\rd\r\n".lines().collect(Collectors.toList()));
+        assertEquals(List.of(" a ", "\t"), " a \r\t".lines().collect(Collectors.toList()));
+        assertEquals(List.of("a"), "a\nb\nc".lines().limit(1).collect(Collectors.toList()));
+        assertEquals(2, "a\n\nb".lines().filter(l -> !l.isEmpty()).count());
+    }
+
     @Test
     public void translateEscapes() {
         assertEquals("abc", "abc".translateEscapes());

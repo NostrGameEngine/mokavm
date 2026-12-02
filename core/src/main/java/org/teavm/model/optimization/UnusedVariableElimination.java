@@ -49,6 +49,26 @@ import org.teavm.model.instructions.StringConstantInstruction;
 import org.teavm.model.instructions.UnwrapArrayInstruction;
 
 public class UnusedVariableElimination implements MethodOptimization {
+    private final boolean preliminary;
+
+    /**
+     * Creates preliminary-mode instance, which keeps instructions with implicit effects.
+     */
+    public UnusedVariableElimination() {
+        this(true);
+    }
+
+    /**
+     * @param preliminary if {@code true}, the program is optimized before explicit checks (division by zero,
+     *     null, bounds, class initialization) are inserted, so instructions with implicit effects are kept: integer
+     *     divisions, field reads, array length and array element reads (may throw on null or out of bounds;
+     *     static reads trigger class initialization). If {@code false}, the checks were already inserted
+     *     (or are not needed), so such instructions can be eliminated when unused.
+     */
+    public UnusedVariableElimination(boolean preliminary) {
+        this.preliminary = preliminary;
+    }
+
     @Override
     public boolean optimize(MethodOptimizationContext context, Program program) {
         return optimize(context.getMethod(), program);
@@ -56,7 +76,7 @@ public class UnusedVariableElimination implements MethodOptimization {
 
     public boolean optimize(MethodReader method, Program program) {
         Graph graph = VariableUsageGraphBuilder.build(program);
-        boolean[] escaping = VariableEscapeAnalyzer.findEscapingVariables(program);
+        boolean[] escaping = VariableEscapeAnalyzer.findEscapingVariables(program, preliminary);
         boolean[] used = new boolean[escaping.length];
 
         for (int i = 0; i <= method.parameterCount(); ++i) {

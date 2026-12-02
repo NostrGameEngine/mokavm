@@ -21,7 +21,7 @@ public final class BenchmarkJsEntryPoint {
 
     public static void main(String[] args) throws Throwable {
         try {
-            BenchmarkEntryPoint.run(args.length > 0 ? args[0] : "");
+            BenchmarkEntryPoint.run(args.length > 0 ? args[0] : "", new ConsoleProfiler());
         } catch (Throwable e) {
             e.printStackTrace();
             throw e;

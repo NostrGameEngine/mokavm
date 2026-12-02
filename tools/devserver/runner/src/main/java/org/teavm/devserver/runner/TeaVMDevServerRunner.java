@@ -94,6 +94,12 @@ public final class TeaVMDevServerRunner {
                 .longOpt("js-module-type")
                 .desc("JS module type (umd, common-js, es2015 or none)")
                 .get());
+        options.addOption(Option.builder().longOpt("async-disabled")
+                .desc("Disable coroutine transformation").get());
+        options.addOption(Option.builder()
+                .longOpt("async-enabled")
+                .desc("Enable coroutine transformation, i.e. allow async methods")
+                .get());
         options.addOption(Option.builder()
                 .longOpt("wasm-shared-buffer")
                 .desc("Use shared buffer for WebAssembly module")
@@ -257,6 +263,7 @@ public final class TeaVMDevServerRunner {
             }
             devServer.setJsModuleType(type);
         }
+        devServer.setAsyncEnabled(!commandLine.hasOption("async-disabled"));
         if (commandLine.hasOption("wasm-shared-buffer")) {
             devServer.setWasmSharedBuffer(true);
         }

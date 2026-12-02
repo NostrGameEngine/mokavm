@@ -22,6 +22,7 @@ import org.teavm.classlib.PlatformDetector;
 import org.teavm.interop.Async;
 import org.teavm.interop.AsyncCallback;
 import org.teavm.jso.JSBody;
+import org.teavm.jso.browser.TimerHandler;
 import org.teavm.jso.browser.Window;
 import org.teavm.jso.dom.html.HTMLDocument;
 
@@ -36,6 +37,10 @@ public final class GCSupport {
     public static void tryToTriggerGC(Reference<?> ref) {
         if (PlatformDetector.isC()) {
             System.gc();
+            return;
+        }
+        if ((PlatformDetector.isJavaScript() || PlatformDetector.isWebAssemblyGC()) && isGCExposed()) {
+            triggerAsyncGC(ref);
             return;
         }
         var weakReferences = new ArrayList<WeakReference<Object>>();
@@ -55,6 +60,33 @@ public final class GCSupport {
         }
     }
     
+    // Runs GC as a separate task, when there are no JS/Wasm frames on the stack. Synchronous gc() call scans stack
+    // conservatively, so stale stack slots may keep objects alive.
+    private static void triggerAsyncGC(Reference<?> ref) {
+        for (var i = 0; i < 5; ++i) {
+            asyncGC();
+            // ref.get() keeps the referent alive until the end of current job only, next GC runs in a new task
+            if (ref == null ? i >= 1 : ref.get() == null) {
+                break;
+            }
+        }
+    }
+
+    @Async
+    private static native void asyncGC();
+    private static void asyncGC(AsyncCallback<Void> callback) {
+        asyncGCImpl(() -> callback.complete(null));
+    }
+
+    // Old V8 versions ignore options and return undefined. Wait a tick after GC so that FinalizationRegistry
+    // callbacks have a chance to run.
+    @JSBody(params = "callback", script = "Promise.resolve(gc({ type: 'major', execution: 'async' }))"
+            + ".then(() => setTimeout(callback, 0));")
+    private static native void asyncGCImpl(TimerHandler callback);
+
+    @JSBody(script = "return typeof gc === 'function';")
+    private static native boolean isGCExposed();
+
     private static WeakReference<Object> generateGarbage() {
         return new WeakReference<>(generateTree("R"));
     }
@@ -65,13 +97,10 @@ public final class GCSupport {
             var div = doc.createElement("div");
             div.appendChild(doc.createTextNode("hello"));
             doc.getBody().appendChild(div);
-            // A WeakRef target is kept alive until the end of the JavaScript job in
-            // which the reference is created or dereferenced. Yield before asking
-            // the host to collect, then yield again so FinalizationRegistry jobs can
-            // report cleared references back to TeaVM before the test inspects them.
             waitImpl();
+            // A JS WeakRef keeps its target until the end of the job that created or dereferenced it,
+            // so collect in a new job, before the caller checks its references again
             triggerGCInJS();
-            waitImpl();
         } else {
             Runtime.getRuntime().gc();
             Runtime.getRuntime().gc();
@@ -84,7 +113,7 @@ public final class GCSupport {
         Window.setTimeout(() -> callback.complete(null), 500);
     }
 
-    @JSBody(script = "if (typeof globalThis.gc === 'function') { globalThis.gc(); }")
+    @JSBody(script = "if (typeof window.gc === 'function') { window.gc(); }")
     private static native void triggerGCInJS();
 
     private static Tree generateTree(String path) {

@@ -16,6 +16,7 @@
 package org.teavm.classlib.java.lang.reflect;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.io.IOException;
@@ -35,10 +36,9 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
 import org.teavm.classlib.support.Reflectable;
+import org.teavm.junit.AsyncEnabled;
 import org.teavm.junit.EachTestCompiledSeparately;
-import org.teavm.junit.SkipPlatform;
 import org.teavm.junit.TeaVMTest;
-import org.teavm.junit.TestPlatform;
 
 @TeaVMTest
 @EachTestCompiledSeparately
@@ -193,6 +193,13 @@ public class MethodTest {
     }
 
     @Test
+    public void annotationWithStaticInitializerRead() throws Exception {
+        assertNotNull(AnnotWithStaticInitializer.INSTANCE);
+        var method = ClassWithStaticInitializerAnnotation.class.getMethod("m");
+        assertEquals("a", method.getAnnotation(AnnotWithStaticInitializer.class).name());
+    }
+
+    @Test
     public void overriddenMethodAnnotations() throws Exception {
         var method = SubclassVirtualMethod.class.getDeclaredMethod("g");
         assertNull(method.getAnnotation(TestAnnot.class));
@@ -277,7 +284,7 @@ public class MethodTest {
     }
     
     @Test
-    @SkipPlatform(TestPlatform.C)
+    @AsyncEnabled
     public void asyncReflection() throws Exception {
         var method = ClassWithAsyncMethod.class.getMethod("foo", int.class);
         var result = method.invoke(null, 23);
@@ -290,7 +297,7 @@ public class MethodTest {
     }
 
     @Test
-    @SkipPlatform(TestPlatform.C)
+    @AsyncEnabled
     public void asyncReflectionWithSeveralParameters() throws Exception {
         var method = ClassWithAsyncMethodWithSeveralParameters.class.getMethod("foo", int.class, int.class);
         var result = method.invoke(null, 23, 42);
@@ -476,6 +483,20 @@ public class MethodTest {
     @Retention(RetentionPolicy.RUNTIME)
     @Inherited
     @interface TestAnnot {
+    }
+
+    @Retention(RetentionPolicy.RUNTIME)
+    @interface AnnotWithStaticInitializer {
+        Object INSTANCE = new Object();
+
+        String name();
+    }
+
+    static class ClassWithStaticInitializerAnnotation {
+        @Reflectable
+        @AnnotWithStaticInitializer(name = "a")
+        public void m() {
+        }
     }
 
     static class ClassWithParameterAnnotations {

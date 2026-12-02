@@ -30,9 +30,8 @@ import java.util.Set;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
-import org.teavm.junit.SkipPlatform;
+import org.teavm.junit.AsyncEnabled;
 import org.teavm.junit.TeaVMTest;
-import org.teavm.junit.TestPlatform;
 
 @TeaVMTest
 public class ClassTest {
@@ -52,6 +51,11 @@ public class ClassTest {
         assertEquals("int[]", int[].class.getSimpleName());
         assertEquals("InnerClass", InnerClass.class.getSimpleName());
         assertEquals("", new Object() { }.getClass().getSimpleName());
+    }
+
+    @Test
+    public void packageNameEvaluated() {
+        assertEquals("java.lang", Object.class.getPackage().getName());
     }
 
     @Test
@@ -168,7 +172,7 @@ public class ClassTest {
     }
 
     @Test
-    @SkipPlatform(TestPlatform.C)
+    @AsyncEnabled
     public void instanceCreatedThroughReflectionAsync() throws Exception {
         Runnable instance = TestObjectAsync.class.newInstance();
         instance.run();

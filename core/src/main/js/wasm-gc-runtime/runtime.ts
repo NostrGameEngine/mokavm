@@ -22,6 +22,8 @@ interface Context {
     exports: WebAssembly.Exports;
     userExports: Record<string, unknown>;
     stackDeobfuscator: ((addresses: number[]) => StackFrame[]) | null;
+    killedWithCode: number | null;
+    onExit: ((code: number) => void) | null;
 }
 
 interface StackFrame {
@@ -34,12 +36,14 @@ interface StackFrame {
 interface DefaultsResult {
     supplyExports(exports: WebAssembly.Exports): void;
     supplyStackDeobfuscator(deobfuscator: (addresses: number[]) => StackFrame[]): void;
+    killedWithCode: number | null;
 }
 
 export interface TeaVMInstance {
     exports: Record<string, unknown>;
     instance: WebAssembly.Instance;
     module: WebAssembly.Module;
+    killedWithCode: number | null;
 }
 
 export interface LoadOptions {
@@ -51,6 +55,7 @@ export interface LoadOptions {
     stack?: number;
     installImports?: (imports: Record<string, unknown>) => void;
     noAutoImports?: boolean;
+    onExit?: (code: number) => void;
 }
 
 interface DeobfuscatorOptions {
@@ -130,12 +135,15 @@ export function defaults(
     imports: Record<string, unknown>,
     userExports: Record<string, unknown>,
     stringBuiltins: boolean,
-    schedulerOptions?: SchedulerOptions
+    schedulerOptions?: SchedulerOptions,
+    onExit?: (code: number) => void
 ): DefaultsResult {
     const context: Context = {
         exports: null!,
         userExports,
-        stackDeobfuscator: null
+        stackDeobfuscator: null,
+        killedWithCode: null,
+        onExit: onExit ?? null
     };
     if (!stringBuiltins) {
         stringImports(imports);
@@ -143,7 +151,7 @@ export function defaults(
     dateImports(imports);
     consoleImports(imports);
     coreImports(imports, context);
-    imports.teavmAsync = createScheduler(schedulerOptions);
+    imports.teavmAsync = createScheduler(schedulerOptions, () => context.killedWithCode !== null);
     jsoImports(imports, context, stringBuiltins);
     imports.teavmMath = Math;
     return {
@@ -152,11 +160,38 @@ export function defaults(
         },
         supplyStackDeobfuscator(deobfuscator: (addresses: number[]) => StackFrame[]) {
             context.stackDeobfuscator = deobfuscator;
-        }
+        },
+        get killedWithCode(): number | null {
+            return context.killedWithCode;
+        },
     };
 }
 
 const javaExceptionSymbol = Symbol("javaException");
+
+/**
+ * Thrown to JS code that calls anything exported by a module after the module was terminated
+ * by {@code System.exit}, including the call that terminated the module.
+ */
+export class ExitError extends Error {
+    readonly exitCode: number;
+
+    constructor(exitCode: number) {
+        super("TeaVM module was terminated with exit code " + exitCode);
+        this.name = "TeaVMExitError";
+        this.exitCode = exitCode;
+    }
+}
+
+function terminatedError(context: Context): Error {
+    return new ExitError(context.killedWithCode!);
+}
+
+function checkAlive(context: Context): void {
+    if (context.killedWithCode !== null) {
+        throw terminatedError(context);
+    }
+}
 
 class JavaError extends Error {
     #context: Context;
@@ -170,6 +205,10 @@ class JavaError extends Error {
     }
 
     get message(): string {
+        if (this.#context.killedWithCode !== null) {
+            // Throwable.getMessage() may be overridden by user, don't run any Java code after System.exit
+            return "(could not fetch message, module was terminated)";
+        }
         const exceptionMessage = this.#context.exports["teavm.exceptionMessage"];
         const stringToJs = this.#context.exports["teavm.stringToJs"];
         if (typeof exceptionMessage === "function" && typeof stringToJs === "function") {
@@ -408,33 +447,55 @@ function extractDylinkInfo(module: WebAssembly.Module): DylinkInfo {
 }
 
 function coreImports(imports: Record<string, unknown>, context: Context): void {
-    const finalizationRegistry = new FinalizationRegistry<{ queue: unknown; ref: unknown }>(heldValue => {
+    const finalizationRegistry = new FinalizationRegistry<{ queue: unknown; ref: any }>(heldValue => {
+        if (context.killedWithCode !== null) {
+            return;
+        }
+        const ref = heldValue.ref.deref();
         const report = context.exports["teavm.reportGarbageCollectedValue"];
-        if (typeof report !== "undefined") {
-            (report as Function)(heldValue.queue, heldValue.ref);
+        if (ref !== void 0 && typeof report !== "undefined") {
+            (report as Function)(heldValue.queue, ref);
         }
     });
+    // Releases the cell of a reference that becomes unreachable before its referent
+    const referenceRegistry = new FinalizationRegistry<WeakRef<object>>(token => {
+        finalizationRegistry.unregister(token);
+    });
     const stringFinalizationRegistry = new FinalizationRegistry<unknown>(heldValue => {
+        if (context.killedWithCode !== null) {
+            return;
+        }
         const report = context.exports?.["teavm.reportGarbageCollectedString"];
         if (typeof report === "function") {
             (report as Function)(heldValue);
         }
     });
     const cleanerFinalizationRegistry = new FinalizationRegistry<unknown>(cleanable => {
+        if (context.killedWithCode !== null) {
+            return;
+        }
         const report = context.exports?.["teavm.reportGarbageCollectedCleaner"];
         if (typeof report === "function") {
             (report as Function)(cleanable);
         }
     });
     imports.teavm = {
-        createWeakRef(value: object | null | undefined, ref: unknown, queue: unknown) {
+        createWeakRef(value: object | null | undefined, ref: object, queue: unknown) {
             if (value === null || value === undefined) {
                 return null;
             }
+            const weakRef = new WeakRef(value);
             if (queue !== null) {
-                finalizationRegistry.register(value, { ref, queue });
+                finalizationRegistry.register(value, { ref: new WeakRef(ref), queue }, weakRef);
+                referenceRegistry.register(ref, weakRef, weakRef);
             }
-            return new WeakRef(value);
+            return weakRef;
+        },
+        clearWeakRef(weakRef: WeakRef<object> | null) {
+            if (weakRef !== null) {
+                finalizationRegistry.unregister(weakRef);
+                referenceRegistry.unregister(weakRef);
+            }
         },
         deref: (weakRef: WeakRef<object>) => {
             const result = weakRef.deref();
@@ -502,6 +563,15 @@ function coreImports(imports: Record<string, unknown>, context: Context): void {
         },
         decorateException(javaException: unknown) {
             new JavaError(context, javaException);
+        },
+        kill(code: number) {
+            if (context.killedWithCode !== null) {
+                return;
+            }
+            context.killedWithCode = code;
+            if (context.onExit !== null) {
+                context.onExit(code);
+            }
         }
     };
 }
@@ -595,8 +665,12 @@ function jsoImports(imports: Record<string, any>, context: Context, stringBuilti
         return (context.exports["teavm.js.extractException"] as Function)(e);
     }
     function rethrowJavaAsJs(e: unknown): never {
+        if (context.killedWithCode !== null) {
+            throw terminatedError(context);
+        }
         throw javaExceptionToJs(e);
     }
+    const checkAliveFn = () => checkAlive(context);
     function getProperty(obj: Record<string, unknown> | null, prop: string): unknown {
         try {
             return obj !== null ? obj[prop] : getGlobalName(prop);
@@ -617,15 +691,16 @@ function jsoImports(imports: Record<string, any>, context: Context, stringBuilti
             paramsForString[last] = "..." + paramsForString[last];
         }
         const paramsAsString = paramsForString.join(", ");
-        return new Function("rethrowJavaAsJs", "fn",
+        return new Function("rethrowJavaAsJs", "checkAlive", "fn",
             `return function(${paramsAsString}) {\n` +
+            `    checkAlive();\n` +
             `    try {\n` +
             `        return fn(${params.join(', ')});\n` +
             `    } catch (e) {\n` +
             `        rethrowJavaAsJs(e);\n` +
             `    }\n` +
             `};`
-        )(rethrowJavaAsJs, fn) as Function;
+        )(rethrowJavaAsJs, checkAliveFn, fn) as Function;
     }
     function renameConstructor(name: string, c: Function): Function {
         return new Function(
@@ -661,6 +736,7 @@ function jsoImports(imports: Record<string, any>, context: Context, stringBuilti
                 } else if (constructor === null) {
                     throw new Error("This class can't be instantiated directly");
                 } else {
+                    checkAlive(context);
                     try {
                         return constructor.apply(null, arguments as unknown as unknown[]);
                     } catch (e) {
@@ -703,15 +779,16 @@ function jsoImports(imports: Record<string, any>, context: Context, stringBuilti
                 paramsForString[last] = "..." + paramsForString[last];
             }
             const paramsAsString = paramsForString.join(", ");
-            cls.prototype[name] = new Function("rethrowJavaAsJs", "fn",
+            cls.prototype[name] = new Function("rethrowJavaAsJs", "checkAlive", "fn",
                 `return function(${paramsAsString}) {\n` +
+                `    checkAlive();\n` +
                 `    try {\n` +
                 `        return fn(${['this', ...params].join(", ")});\n` +
                 `    } catch (e) {\n` +
                 `        rethrowJavaAsJs(e);\n` +
                 `    }\n` +
                 `};`
-            )(rethrowJavaAsJs, fn);
+            )(rethrowJavaAsJs, checkAliveFn, fn);
         },
         defineStaticMethod(cls: any, name: string, fn: Function, vararg: boolean): void {
             cls[name] = defineFunction(fn, vararg);
@@ -720,6 +797,7 @@ function jsoImports(imports: Record<string, any>, context: Context, stringBuilti
         defineProperty(cls: any, name: string, getFn: Function, setFn: Function | null): void {
             const descriptor: PropertyDescriptor = {
                 get() {
+                    checkAlive(context);
                     try {
                         return getFn(this);
                     } catch (e) {
@@ -729,6 +807,7 @@ function jsoImports(imports: Record<string, any>, context: Context, stringBuilti
             };
             if (setFn !== null) {
                 descriptor.set = function(value: unknown) {
+                    checkAlive(context);
                     try {
                         setFn(this, value);
                     } catch (e) {
@@ -741,6 +820,7 @@ function jsoImports(imports: Record<string, any>, context: Context, stringBuilti
         defineStaticProperty(cls: any, name: string, getFn: Function, setFn: Function | null): void {
             const descriptor: PropertyDescriptor = {
                 get() {
+                    checkAlive(context);
                     try {
                         return getFn();
                     } catch (e) {
@@ -750,6 +830,7 @@ function jsoImports(imports: Record<string, any>, context: Context, stringBuilti
             };
             if (setFn !== null) {
                 descriptor.set = function(value: unknown) {
+                    checkAlive(context);
                     try {
                         setFn(value);
                     } catch (e) {
@@ -1018,7 +1099,8 @@ export async function load(src: string | BufferSource, options?: LoadOptions): P
 
     const importObj: WebAssembly.Imports = {};
     const userExports: Record<string, unknown> = {};
-    const defaultsResult = defaults(importObj, userExports, await hasStringBuiltins(), options.scheduler);
+    const onExit = isNodeJs ? (code: number) => process.exit(code) : options.onExit;
+    const defaultsResult = defaults(importObj, userExports, await hasStringBuiltins(), options.scheduler, onExit);
     const allocator = await linkImports(importObj, options, module, emscriptenModules);
     if (typeof options.installImports !== "undefined") {
         options.installImports(importObj);
@@ -1042,7 +1124,10 @@ export async function load(src: string | BufferSource, options?: LoadOptions): P
     const teavm: TeaVMInstance = {
         exports: userExports,
         instance,
-        module
+        module,
+        get killedWithCode(): number | null {
+            return defaultsResult.killedWithCode;
+        },
     };
     for (const key in instance.exports) {
         const exportObj = instance.exports[key];

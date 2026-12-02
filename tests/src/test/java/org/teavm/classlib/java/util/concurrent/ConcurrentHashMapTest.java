@@ -303,4 +303,36 @@ public class ConcurrentHashMapTest {
             assertEquals((Object) (i + 1), map.get(i));
         }
     }
+
+    @Test
+    public void mergeRemovesEntryWhenFunctionReturnsNull() {
+        var map = new ConcurrentHashMap<String, Integer>();
+        map.put("a", 1);
+        assertNull(map.merge("a", 2, (oldValue, value) -> null));
+        assertFalse(map.containsKey("a"));
+        assertEquals(0, map.size());
+    }
+
+    @Test
+    public void computeIfAbsentDoesNotInsertNull() {
+        var map = new ConcurrentHashMap<String, String>();
+
+        assertNull(map.computeIfAbsent("key", _ -> null));
+
+        assertFalse(map.containsKey("key"));
+        assertEquals(0, map.size());
+        assertEquals("default", map.getOrDefault("key", "default"));
+    }
+
+    @Test
+    public void computeIfPresentRemovesMappingOnNull() {
+        var map = new ConcurrentHashMap<String, String>();
+        map.put("key", "value");
+
+        assertNull(map.computeIfPresent("key", (_, _) -> null));
+
+        assertFalse(map.containsKey("key"));
+        assertEquals(0, map.size());
+        assertEquals("default", map.getOrDefault("key", "default"));
+    }
 }
