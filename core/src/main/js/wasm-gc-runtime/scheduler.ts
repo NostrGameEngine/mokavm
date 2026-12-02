@@ -8,7 +8,7 @@ export interface SchedulerOptions {
 interface Task {
     id: number;
     instance: unknown;
-    fn: (instance: unknown) => void;
+    fn: ((instance: unknown) => void) | null;
     priority: number;
     readyAt: number;
     next: Task | null;
@@ -26,6 +26,7 @@ export function createScheduler(options: SchedulerOptions = {}, hasExited = () =
     const tasks = new Map<number, Task>();
     let nextId = 1;
     let scheduled = false;
+    let readyMask = 0;
     let interactiveBurst = 0;
     const now = () => performance.now();
 
@@ -44,6 +45,7 @@ export function createScheduler(options: SchedulerOptions = {}, hasExited = () =
             tails[index]!.next = task;
         } else {
             heads[index] = task;
+            readyMask |= 1 << index;
         }
         tails[index] = task;
         requestRun();
@@ -58,11 +60,15 @@ export function createScheduler(options: SchedulerOptions = {}, hasExited = () =
                 let selected = -1;
                 let best = -1;
                 let backgroundReady = false;
-                for (let i = 0; i < 10; i++) {
+                for (let mask = readyMask; mask !== 0; mask &= mask - 1) {
+                    const i = 31 - Math.clz32(mask & -mask);
                     // Cancelled entries release their payload immediately in kill().
-                    while (heads[i] && !tasks.has(heads[i]!.id)) {
+                    while (heads[i] && heads[i]!.fn === null) {
                         heads[i] = heads[i]!.next;
-                        if (!heads[i]) tails[i] = null;
+                        if (!heads[i]) {
+                            tails[i] = null;
+                            readyMask &= ~(1 << i);
+                        }
                     }
                     const task = heads[i];
                     if (!task) continue;
@@ -83,12 +89,15 @@ export function createScheduler(options: SchedulerOptions = {}, hasExited = () =
                 interactiveBurst = selected === 9 && backgroundReady ? interactiveBurst + 1 : 0;
                 const task = heads[selected]!;
                 heads[selected] = task.next;
-                if (!task.next) tails[selected] = null;
+                if (!task.next) {
+                    tails[selected] = null;
+                    readyMask &= ~(1 << selected);
+                }
                 tasks.delete(task.id);
                 task.next = null;
                 if (!hasExited()) {
                     try {
-                        task.fn(task.instance);
+                        task.fn!(task.instance);
                     } catch (e) {
                         if (!hasExited()) throw e;
                     }
@@ -97,7 +106,7 @@ export function createScheduler(options: SchedulerOptions = {}, hasExited = () =
             }
         } finally {
             scheduled = false;
-            if (heads.some(head => head !== null)) requestRun();
+            if (readyMask !== 0) requestRun();
         }
     }
 
@@ -124,7 +133,7 @@ export function createScheduler(options: SchedulerOptions = {}, hasExited = () =
             if (task.timer !== undefined) clearTimeout(task.timer);
             tasks.delete(id);
             task.instance = null;
-            task.fn = () => {};
+            task.fn = null;
         }
     };
 }
