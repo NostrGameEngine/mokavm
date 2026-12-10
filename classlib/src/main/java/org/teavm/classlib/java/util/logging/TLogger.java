@@ -17,7 +17,6 @@ package org.teavm.classlib.java.util.logging;
 
 import java.util.function.Supplier;
 import org.teavm.classlib.PlatformDetector;
-import org.teavm.classlib.java.lang.TInteger;
 import org.teavm.classlib.java.lang.TObject;
 import org.teavm.classlib.java.lang.TThrowable;
 import org.teavm.classlib.java.util.THashMap;
@@ -26,19 +25,23 @@ import org.teavm.jso.impl.JS;
 
 public class TLogger {
     public static final String GLOBAL_LOGGER_NAME = "global";
-    private static TMap<String, TLogger> loggerCache = new THashMap<>();
-    private String name;
-    private TLogger parent;
+    private static final TMap<String, TLogger> loggerCache = new THashMap<>();
+    private final String name;
+    private volatile TLogger parent;
+    private volatile TLevel level;
 
     TLogger(String name) {
         this.name = name;
+        if ("".equals(name)) {
+            level = TLevel.INFO;
+        }
     }
 
     public static TLogger getGlobal() {
         return getLogger(GLOBAL_LOGGER_NAME);
     }
 
-    public static TLogger getLogger(String name) {
+    public static synchronized TLogger getLogger(String name) {
         TLogger logger = loggerCache.get(name);
         if (logger == null) {
             logger = new TLogger(name);
@@ -55,16 +58,18 @@ public class TLogger {
     }
 
     public static TLogger getAnonymousLogger() {
-        return new TLogger(null);
+        var logger = new TLogger(null);
+        logger.parent = getLogger("");
+        return logger;
     }
 
     public void log(TLogRecord record) {
+        if (!isLoggable(record.getLevel())) {
+            return;
+        }
         String message = format(record.getMessage(), record.getParameters());
         if (PlatformDetector.isLowLevel()) {
-            System.out.print("[");
-            System.out.print(record.getLevel().getName());
-            System.out.print("] ");
-            System.out.println(message);
+            System.out.println("[" + record.getLevel().getName() + "] " + message);
             if (record.getThrown() != null) {
                 record.getThrown().printStackTrace(System.out);
             }
@@ -79,83 +84,84 @@ public class TLogger {
         }
     }
 
-    private String format(String message, Object[] params) {
-        if (params == null) {
+    static String format(String message, Object[] params) {
+        if (message == null || params == null || params.length == 0) {
             return message;
         }
         StringBuilder sb = new StringBuilder();
-        int index = 0;
-        while (index < message.length()) {
-            int next = message.indexOf('{', index);
-            if (next < 0) {
-                break;
+        int literalStart = 0;
+        for (int open = message.indexOf('{'); open >= 0; open = message.indexOf('{', open + 1)) {
+            int cursor = open + 1;
+            int param = 0;
+            while (cursor < message.length()) {
+                int digit = message.charAt(cursor) - '0';
+                if (digit < 0 || digit > 9) {
+                    break;
+                }
+                param = param >= 0 && param <= (Integer.MAX_VALUE - digit) / 10 ? param * 10 + digit : -1;
+                ++cursor;
             }
-            int paramStart = next + 1;
-            next = digits(paramStart, message);
-            if (next < 0) {
-                break;
-            }
-            if (message.charAt(next) != '}') {
-                sb.append(message, index, next);
-                index = next;
-                continue;
-            }
-            int paramIndex = TInteger.parseInt(message.substring(paramStart, next));
-            if (paramIndex >= params.length) {
-                sb.append(message, index, next);
-                index = next;
-                continue;
-            }
-            sb.append(params[paramIndex]);
-            index = next + 1;
-        }
-        return sb.toString();
-    }
-
-    private static int digits(int from, String message) {
-        while (from < message.length()) {
-            int c = message.charAt(from++);
-            if (c <= '0' || c >= '9') {
-                return from;
+            if (cursor > open + 1 && cursor < message.length() && message.charAt(cursor) == '}'
+                    && param >= 0 && param < params.length) {
+                sb.append(message, literalStart, open).append(params[param]);
+                literalStart = cursor + 1;
             }
         }
-        return -1;
+        return literalStart == 0 ? message : sb.append(message, literalStart, message.length()).toString();
     }
 
     public void log(TLevel level, String msg, Object[] params) {
+        if (!isLoggable(level)) {
+            return;
+        }
         TLogRecord record = new TLogRecord(level, msg);
         record.setParameters(params);
         log(record);
     }
 
     public void log(TLevel level, String msg) {
-        log(new TLogRecord(level, msg));
+        if (isLoggable(level)) {
+            log(new TLogRecord(level, msg));
+        }
     }
 
     public void log(TLevel level, String msg, TObject param1) {
+        if (!isLoggable(level)) {
+            return;
+        }
         TLogRecord record = new TLogRecord(level, msg);
         record.setParameters(new Object[] { param1 });
         log(record);
     }
 
     public void log(TLevel level, String msg, TThrowable thrown) {
+        if (!isLoggable(level)) {
+            return;
+        }
         TLogRecord record = new TLogRecord(level, msg);
         record.setThrown(thrown);
         log(record);
     }
 
     public void log(TLevel level, Supplier<String> msgSupplier) {
-        var record = new TLogRecord(level, msgSupplier.get());
-        log(record);
+        if (isLoggable(level)) {
+            log(new TLogRecord(level, msgSupplier.get()));
+        }
     }
 
     public void log(TLevel level, TThrowable thrown, Supplier<String> msgSupplier) {
+        if (!isLoggable(level)) {
+            return;
+        }
         var record = new TLogRecord(level, msgSupplier.get());
         record.setThrown(thrown);
         log(record);
     }
 
     public void logp(TLevel level, String sourceClass, String sourceMethod, String msg) {
+        if (!isLoggable(level)) {
+            return;
+        }
         var record = new TLogRecord(level, msg);
         record.setSourceClassName(sourceClass);
         record.setSourceMethodName(sourceMethod);
@@ -163,6 +169,9 @@ public class TLogger {
     }
 
     public void logp(TLevel level, String sourceClass, String sourceMethod, String msg, Object[] params) {
+        if (!isLoggable(level)) {
+            return;
+        }
         var record = new TLogRecord(level, msg);
         record.setSourceClassName(sourceClass);
         record.setSourceMethodName(sourceMethod);
@@ -171,6 +180,9 @@ public class TLogger {
     }
 
     public void logp(TLevel level, String sourceClass, String sourceMethod, Supplier<String> msgSupplier) {
+        if (!isLoggable(level)) {
+            return;
+        }
         var record = new TLogRecord(level, msgSupplier.get());
         record.setSourceClassName(sourceClass);
         record.setSourceMethodName(sourceMethod);
@@ -178,6 +190,9 @@ public class TLogger {
     }
 
     public void logp(TLevel level, String sourceClass, String sourceMethod, String msg, Object param1) {
+        if (!isLoggable(level)) {
+            return;
+        }
         var record = new TLogRecord(level, msg);
         record.setSourceClassName(sourceClass);
         record.setSourceMethodName(sourceMethod);
@@ -186,6 +201,9 @@ public class TLogger {
     }
 
     public void logp(TLevel level, String sourceClass, String sourceMethod, String msg, TThrowable thrown) {
+        if (!isLoggable(level)) {
+            return;
+        }
         var record = new TLogRecord(level, msg);
         record.setSourceClassName(sourceClass);
         record.setSourceMethodName(sourceMethod);
@@ -195,6 +213,9 @@ public class TLogger {
 
     public void logp(TLevel level, String sourceClass, String sourceMethod, TThrowable thrown,
             Supplier<String> msgSupplier) {
+        if (!isLoggable(level)) {
+            return;
+        }
         var record = new TLogRecord(level, msgSupplier.get());
         record.setSourceClassName(sourceClass);
         record.setSourceMethodName(sourceMethod);
@@ -207,7 +228,7 @@ public class TLogger {
     }
 
     public void severe(Supplier<String> msgSupplier) {
-        severe(msgSupplier.get());
+        log(TLevel.SEVERE, msgSupplier);
     }
 
     public void warning(String msg) {
@@ -215,7 +236,7 @@ public class TLogger {
     }
 
     public void warning(Supplier<String> msgSupplier) {
-        warning(msgSupplier.get());
+        log(TLevel.WARNING, msgSupplier);
     }
 
     public void info(String msg) {
@@ -223,7 +244,7 @@ public class TLogger {
     }
 
     public void info(Supplier<String> msgSupplier) {
-        info(msgSupplier.get());
+        log(TLevel.INFO, msgSupplier);
     }
 
     public void config(String msg) {
@@ -231,7 +252,7 @@ public class TLogger {
     }
 
     public void config(Supplier<String> msgSupplier) {
-        config(msgSupplier.get());
+        log(TLevel.CONFIG, msgSupplier);
     }
 
     public void fine(String msg) {
@@ -239,7 +260,7 @@ public class TLogger {
     }
 
     public void fine(Supplier<String> msgSupplier) {
-        fine(msgSupplier.get());
+        log(TLevel.FINE, msgSupplier);
     }
 
     public void finer(String msg) {
@@ -247,7 +268,7 @@ public class TLogger {
     }
 
     public void finer(Supplier<String> msgSupplier) {
-        finer(msgSupplier.get());
+        log(TLevel.FINER, msgSupplier);
     }
 
     public void finest(String msg) {
@@ -255,10 +276,13 @@ public class TLogger {
     }
 
     public void finest(Supplier<String> msgSupplier) {
-        finest(msgSupplier.get());
+        log(TLevel.FINEST, msgSupplier);
     }
 
     public void throwing(String sourceClass, String sourceMethod, TThrowable thrown) {
+        if (!isLoggable(TLevel.FINEST)) {
+            return;
+        }
         var record = new TLogRecord(TLevel.FINEST, "THROW");
         record.setThrown(thrown);
         record.setSourceClassName(sourceClass);
@@ -266,8 +290,23 @@ public class TLogger {
         log(record);
     }
 
-    public boolean isLoggable(@SuppressWarnings("unused") TLevel level) {
-        return true;
+    public boolean isLoggable(TLevel level) {
+        int value = level.intValue();
+        for (TLogger logger = this; logger != null; logger = logger.parent) {
+            TLevel threshold = logger.level;
+            if (threshold != null) {
+                return threshold != TLevel.OFF && value >= threshold.intValue();
+            }
+        }
+        return value >= TLevel.INFO.intValue();
+    }
+
+    public TLevel getLevel() {
+        return level;
+    }
+
+    public void setLevel(TLevel level) {
+        this.level = level;
     }
 
     public String getName() {
