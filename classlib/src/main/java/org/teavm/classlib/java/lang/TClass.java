@@ -530,13 +530,16 @@ public final class TClass<T> extends TObject implements TGenericDeclaration, TTy
     @SuppressWarnings("unchecked")
     @PluggableDependency(ClassGenerator.class)
     public TClass<? super T>[] getInterfaces() {
+        if (isArray()) {
+            return (TClass<? super T>[]) (Object) new Class<?>[] { Cloneable.class, java.io.Serializable.class };
+        }
         if (interfaces == null) {
             interfaces = new TClass<?>[classInfo.superinterfaceCount()];
             for (int i = 0; i < interfaces.length; ++i) {
                 interfaces[i] = (TClass<? super T>) (Object) classInfo.superinterface(i).classObject();
             }
         }
-        return (TClass<? super T>[]) interfaces;
+        return (TClass<? super T>[]) interfaces.clone();
     }
     @PluggableDependency(ClassGenerator.class)
     public T[] getEnumConstants() {

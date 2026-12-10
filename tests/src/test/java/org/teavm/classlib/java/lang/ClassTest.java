@@ -286,6 +286,11 @@ public class ClassTest {
     @Test
     public void getInterfaces() {
         assertEquals(0, SuperclassWithoutInterfaces.class.getInterfaces().length);
+        assertArrayEquals(new Class<?>[] { Cloneable.class, java.io.Serializable.class }, int[].class.getInterfaces());
+        assertEquals(Set.of(TestInterface1.class, TestInterface2.class),
+                Set.of(ClassWithInterfaces.class.getInterfaces()));
+        var interfaces = ClassWithInterfaces.class.getInterfaces();
+        interfaces[0] = null;
         assertEquals(Set.of(TestInterface1.class, TestInterface2.class),
                 Set.of(ClassWithInterfaces.class.getInterfaces()));
     }
