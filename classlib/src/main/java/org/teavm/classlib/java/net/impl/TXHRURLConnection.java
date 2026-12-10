@@ -97,11 +97,8 @@ public class TXHRURLConnection extends THttpURLConnection {
                 responseCode = -1;
             }
 
-            var array = new Int8Array((ArrayBuffer) xhr.getResponse());
-            byte[] bytes = new byte[array.getLength()];
-            for (int i = 0; i < bytes.length; ++i) {
-                bytes[i] = array.get(i);
-            }
+            var buffer = (ArrayBuffer) xhr.getResponse();
+            byte[] bytes = buffer != null ? new Int8Array(buffer).copyToJavaArray() : new byte[0];
             ByteArrayInputStream stream = new ByteArrayInputStream(bytes);
 
             parseHeaders(xhr.getAllResponseHeaders());
@@ -118,12 +115,7 @@ public class TXHRURLConnection extends THttpURLConnection {
         });
 
         if (outputStream != null) {
-            byte[] bytes = outputStream.toByteArray();
-            var array = new Int8Array(bytes.length);
-            for (int i = 0; i < bytes.length; ++i) {
-                array.set(i, bytes[i]);
-            }
-            xhr.send(array.getBuffer());
+            xhr.send(Int8Array.copyFromJavaArray(outputStream.toByteArray()).getBuffer());
         } else {
             xhr.send();
         }
