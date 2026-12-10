@@ -26,6 +26,7 @@ dependencyResolutionManagement {
     repositories {
         mavenLocal()
         mavenCentral()
+        maven("https://central.sonatype.com/repository/maven-snapshots/")
     }
 }
 
@@ -33,6 +34,7 @@ pluginManagement {
     repositories {
         mavenLocal()
         mavenCentral()
+        maven("https://central.sonatype.com/repository/maven-snapshots/")
         gradlePluginPortal()
     }
     plugins {

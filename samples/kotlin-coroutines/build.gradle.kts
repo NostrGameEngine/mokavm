@@ -20,7 +20,7 @@ import org.jetbrains.kotlin.gradle.tasks.KotlinJvmCompile
 plugins {
     alias(libs.plugins.kotlin.jvm)
     war
-    id("org.teavm")
+    id("org.ngengine.mokavm")
 }
 
 dependencies {

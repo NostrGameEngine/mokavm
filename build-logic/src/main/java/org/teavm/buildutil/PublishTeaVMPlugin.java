@@ -23,6 +23,7 @@ import org.gradle.api.publish.maven.MavenPublication;
 import org.gradle.api.publish.maven.plugins.MavenPublishPlugin;
 import org.gradle.api.publish.plugins.PublishingPlugin;
 import org.gradle.api.tasks.javadoc.Javadoc;
+import org.gradle.jvm.tasks.Jar;
 import org.gradle.external.javadoc.CoreJavadocOptions;
 import org.gradle.plugins.signing.SigningExtension;
 import org.gradle.plugins.signing.SigningPlugin;
@@ -93,6 +94,8 @@ public abstract class PublishTeaVMPlugin implements Plugin<Project> {
             ext.withSourcesJar();
             ext.withJavadocJar();
         });
+        var notices = target.getRootProject().files("LICENSE", "NOTICE");
+        target.getTasks().withType(Jar.class, task -> task.from(notices, spec -> spec.into("META-INF")));
 
         target.getTasks().withType(Javadoc.class, task -> {
             var options = (CoreJavadocOptions) task.getOptions();
@@ -103,9 +106,9 @@ public abstract class PublishTeaVMPlugin implements Plugin<Project> {
     private void customizePublication(Project project, MavenPublication publication, ExtensionImpl extension,
             boolean includeComponent) {
         publication.setGroupId("org.ngengine");
-        if (extension.getArtifactId() != null) {
-            publication.setArtifactId(extension.getArtifactId());
-        }
+        var artifactId = extension.getArtifactId() != null ? extension.getArtifactId() : publication.getArtifactId();
+        publication.setArtifactId(artifactId.startsWith("mokavm-") ? artifactId
+                : "mokavm-" + artifactId.replaceFirst("^teavm-", ""));
         if (includeComponent) {
             publication.from(project.getComponents().getByName("java"));
         }

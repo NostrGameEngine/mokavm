@@ -28,18 +28,22 @@ dependencies {
     implementation(libs.slf4j)
 }
 
+val runnerArtifactId = "mokavm-devserver-runner"
+val runnerCoordinates = "org.ngengine:$runnerArtifactId:${project.version}"
+
 teavmPublish {
-    artifactId = "teavm-devserver-runner"
+    artifactId = runnerArtifactId
 }
 
 val depsFile = layout.buildDirectory.file("dependencies.txt")
 
 val generateDependenciesList by tasks.registering {
+    notCompatibleWithConfigurationCache("Resolves Maven publication coordinates from other projects")
     val depsFile = depsFile
     outputs.file(depsFile)
     val cp = configurations.runtimeClasspath.get().incoming.artifacts
     inputs.files(configurations.runtimeClasspath)
-    val version = project.version
+    inputs.property("runnerCoordinates", runnerCoordinates)
     val deps = provider {
         cp.mapNotNull { artifact ->
             when (val id = artifact.id.componentIdentifier) {
@@ -50,7 +54,7 @@ val generateDependenciesList by tasks.registering {
         }
     }
     doLast {
-        val fullList = deps.get() + "org.ngengine:teavm-devserver-runner:$version"
+        val fullList = deps.get() + runnerCoordinates
         depsFile.get().asFile.writeText(fullList.joinToString("\n"))
     }
 }
@@ -65,13 +69,9 @@ fun findArtifactCoordinates(path: String): String? {
         ?.let { "${it.groupId}:${it.artifactId}:${it.version}" }
 }
 
-publishing.publications {
-    create<MavenPublication>("depsList") {
-        artifact(generateDependenciesList) {
-            group = "org.ngengine"
-            artifactId = "teavm-devserver-runner"
-            classifier = "dependencies"
-            extension = "txt"
-        }
+publishing.publications.withType<MavenPublication>().matching { it.name == "java" }.configureEach {
+    artifact(generateDependenciesList) {
+        classifier = "dependencies"
+        extension = "txt"
     }
 }

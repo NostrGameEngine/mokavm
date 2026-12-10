@@ -17,7 +17,7 @@
 plugins {
     java
     war
-    id("org.teavm")
+    id("org.ngengine.mokavm")
 }
 
 var jbox2d = "org.jbox2d:jbox2d-library:2.2.1.1"

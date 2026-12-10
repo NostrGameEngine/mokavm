@@ -370,7 +370,7 @@ public class TeaVMCompileMojo extends AbstractMojo {
     private String[] createDaemonClassPath() {
         Artifact toolArtifact = pluginArtifacts.stream()
                 .filter(artifact -> artifact.getGroupId().equals("org.ngengine")
-                        && artifact.getArtifactId().equals("teavm-tooling"))
+                        && artifact.getArtifactId().equals("mokavm-tooling"))
                 .findFirst()
                 .orElse(null);
         if (toolArtifact == null) {

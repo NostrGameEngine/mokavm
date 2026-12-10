@@ -20,7 +20,7 @@ import org.teavm.gradle.api.OptimizationLevel
 plugins {
     java
     war
-    id("org.teavm")
+    id("org.ngengine.mokavm")
 }
 
 dependencies {

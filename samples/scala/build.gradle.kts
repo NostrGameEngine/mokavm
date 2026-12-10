@@ -17,7 +17,7 @@
 plugins {
     scala
     war
-    id("org.teavm")
+    id("org.ngengine.mokavm")
 }
 
 dependencies {

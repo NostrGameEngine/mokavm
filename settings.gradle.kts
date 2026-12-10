@@ -109,15 +109,19 @@ gradle.afterProject {
 }
 
 fun MavenPom.setupPom(project: Project) {
-    name = project.description
-    description = project.description
+    name = project.description?.let { "MokaVM: $it" } ?: "MokaVM"
+    description = project.description ?: "Nostr Game Engine's fork of the TeaVM Java bytecode compiler"
     licenses {
         license {
             name = "The Apache Software License, Version 2.0"
             url = "http://www.apache.org/licenses/LICENSE-2.0.txt"
             distribution = "repo"
-            comments = "A business-friendly OSS license"
+            comments = "Applies to upstream TeaVM and MokaVM modifications; see LICENSE and NOTICE."
         }
+    }
+    organization {
+        name = "Nostr Game Engine"
+        url = "https://github.com/NostrGameEngine"
     }
     developers {
         developer {
@@ -134,10 +138,10 @@ fun MavenPom.setupPom(project: Project) {
         }
     }
     scm {
-        url = "https://github.com/NostrGameEngine/teavm"
-        connection = "scm:git:git@github.com:NostrGameEngine/teavm.git"
+        url = "https://github.com/NostrGameEngine/mokavm"
+        connection = "scm:git:git@github.com:NostrGameEngine/mokavm.git"
     }
-    url = "https://github.com/NostrGameEngine/teavm"
+    url = "https://github.com/NostrGameEngine/mokavm"
 }
 
 dependencyRelocation {

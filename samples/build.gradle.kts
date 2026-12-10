@@ -15,6 +15,6 @@
  */
 
 plugins {
-    id("org.teavm") version "0.18.0-SNAPSHOT" apply false
+    id("org.ngengine.mokavm") version "0.18.0-SNAPSHOT" apply false
 }
 

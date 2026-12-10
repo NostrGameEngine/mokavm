@@ -1,96 +1,38 @@
-# TeaVM
+# MokaVM
 
-This is the Nostr Game Engine maintained TeaVM distribution. It follows the
-upstream TeaVM project while carrying the fixes required by NGE's JavaScript
-and WebAssembly GC browser backends. Published fork artifacts use the
-`org.ngengine` Maven group; Java package names remain `org.teavm` for source
-compatibility.
+MokaVM is the Java bytecode compiler used by [Nostr Game Engine](https://github.com/NostrGameEngine)
+to build browser games for JavaScript and WebAssembly GC. It is a fork of [TeaVM](https://teavm.org/).
 
-Gradle applications using a snapshot should add the Maven Central snapshots
-repository to plugin resolution in `settings.gradle.kts`:
+[![Build](https://github.com/NostrGameEngine/mokavm/actions/workflows/ci.yml/badge.svg)](https://github.com/NostrGameEngine/mokavm/actions/workflows/ci.yml)
+[![Maven Central](https://img.shields.io/maven-central/v/org.ngengine/mokavm-gradle-plugin)](https://central.sonatype.com/artifact/org.ngengine/mokavm-gradle-plugin)
 
-```kotlin
-pluginManagement {
-    repositories {
-        maven("https://central.sonatype.com/repository/maven-snapshots/")
-        gradlePluginPortal()
-    }
-}
-```
+## Using MokaVM
 
-They can then use the fork plugin id and version:
+Use the `org.ngengine.mokavm` Gradle application plugin (or `org.ngengine.mokavm.library`
+for a library). For example:
 
 ```kotlin
 plugins {
-    id("org.ngengine.teavm") version "0.16.0-SNAPSHOT"
+    id("org.ngengine.mokavm") version "0.18.0"
 }
 ```
 
-Snapshots are available from
-`https://central.sonatype.com/repository/maven-snapshots/`. Release artifacts
-are published to Maven Central. Projects that declare fork libraries directly
-must add the same snapshot repository to `dependencyResolutionManagement` or
-their normal dependency repositories. The original TeaVM project and
-documentation remain available at [teavm.org](https://teavm.org/).
+In `settings.gradle.kts`, add `mavenCentral()` to `pluginManagement.repositories` and
+to the repositories used for project dependencies. For snapshots, add
+`maven("https://central.sonatype.com/repository/maven-snapshots/")` to both repository lists.
 
-[![.github/workflows/ci.yml](https://github.com/NostrGameEngine/teavm/actions/workflows/ci.yml/badge.svg)](https://github.com/NostrGameEngine/teavm/actions/workflows/ci.yml)
-[![Maven Central](https://img.shields.io/maven-central/v/org.ngengine/teavm-gradle-plugin)](https://central.sonatype.com/artifact/org.ngengine/teavm-gradle-plugin)
-[![Download](https://teavm.org/maven/latestBadge.svg)](https://teavm.org/maven/_latest)
-[![Discord](https://img.shields.io/discord/1368634309849911386
-)](https://discord.gg/QvcBHmdE5J)
+Published Maven libraries use the `org.ngengine:mokavm-*` coordinates, for example
+`org.ngengine:mokavm-core` and `org.ngengine:mokavm-classlib`. Updates from the
+fork's earlier snapshots require changing the artifact prefix and Gradle plugin IDs.
+Java packages such as `org.teavm.*` and the Gradle `teavm { ... }` DSL are unchanged.
 
-See documentation at the [project web site](https://teavm.org/).
+To build and install locally, run `./gradlew publishToMavenLocal`. The [samples](samples/README.md)
+are a separate build. See the [TeaVM documentation](https://teavm.org/docs/intro/getting-started.html)
+for compiler options and APIs.
 
-Useful links:
+## License and credits
 
-* [Getting started](https://teavm.org/docs/intro/getting-started.html)
-* [Gallery](https://teavm.org/gallery.html)
-* [Site source code repository](https://github.com/konsoletyper/teavm-site)
-
-
-## Building TeaVM
-
-Simply clone source code (`git clone https://github.com/NostrGameEngine/teavm.git`)
-and run Gradle build (`./gradlew publishToMavenLocal` or `gradlew.bat publishToMavenLocal`).
-You should build samples separately, as described in [corresponding readme file](samples/README.md).
-
-
-### Useful Gradle tasks
-
-* `:tools:classlib-comparison-gen:build` &ndash; build Java class library compatibility report.
-  result is available at: `tools/classlib-comparison-gen/build/jcl-support`
-
-
-## Embedding TeaVM
-
-If you are not satisfied with Maven, you can embed TeaVM in your program 
-or even create your own plugin for any build tool, like Ant or Gradle.
-The starting point for you may be `org.teavm.tooling.TeaVMTool` class from `teavm-tooling` artifact. 
-You may want to go deeper and use `org.teavm.vm.TeaVM` from `teavm-core` artifact, learn how `TeaVMTool` initializes it. 
-To learn how to use `TeaVMTool` class itself, find its usages across project source code. 
-You most likely encounter Maven and IDEA plugins.
-  
-Please, notice that these APIs for embedding are still unstable and may change between versions.
-
-
-## License
- 
-TeaVM is distributed under [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0).
-TeaVM does not rely on OpenJDK or code or other (L)GPL code.
-TeaVM has its own reimplementation of Java class library, which is either implemented from scratch or
-based on non-(L)GPL projects:
-
-* [Apache Harmony](https://harmony.apache.org/) (Apache 2.0)
-* [Joda-Time](https://github.com/JodaOrg/joda-time) (Apache 2.0)
-* [jzlib](https://github.com/ymnk/jzlib) (BSD style license)
-
-If you want to contribute code to implementation of Java class library, 
-please make sure it's not based on OpenJDK or other code licensed under (L)GPL.
-
-
-## Feedback
-
-More information is available at the official site: https://teavm.org.
-
-Ask your questions by email: info@teavm.org. Also, you can report issues on a project's
-[issue tracker](https://github.com/konsoletyper/teavm/issues).
+MokaVM is maintained by Nostr Game Engine. It is based on TeaVM, developed by
+Alexey Andreev and the [TeaVM contributors](https://github.com/konsoletyper/teavm/graphs/contributors).
+The fork and its modifications are distributed under the Apache License, Version 2.0.
+See [LICENSE](LICENSE), [NOTICE](NOTICE), and the [original TeaVM license](https://github.com/konsoletyper/teavm/blob/master/LICENSE).

@@ -17,7 +17,7 @@
 plugins {
     java
     war
-    id("org.teavm")
+    id("org.ngengine.mokavm")
 }
 
 dependencies {

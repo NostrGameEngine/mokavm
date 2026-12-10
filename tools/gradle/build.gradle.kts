@@ -31,21 +31,21 @@ dependencies {
 }
 
 gradlePlugin {
-    website = "https://github.com/NostrGameEngine/teavm"
-    vcsUrl = "https://github.com/NostrGameEngine/teavm"
+    website = "https://github.com/NostrGameEngine/mokavm"
+    vcsUrl = "https://github.com/NostrGameEngine/mokavm"
     plugins {
         create("TeaVMPlugin") {
-            id = "org.ngengine.teavm"
+            id = "org.ngengine.mokavm"
             implementationClass = "org.teavm.gradle.TeaVMPlugin"
-            displayName = "TeaVM application plugin"
-            description = "Installs TeaVM compilation tasks, configurations and source sets"
+            displayName = "MokaVM application plugin"
+            description = "Installs MokaVM compilation tasks, configurations and source sets"
             tags = listOf("teavm", "javascript", "webassembly", "compiler", "aot-compiler")
         }
         create("TeaVMLibraryPlugin") {
-            id = "org.ngengine.teavm.library"
+            id = "org.ngengine.mokavm.library"
             implementationClass = "org.teavm.gradle.TeaVMLibraryPlugin"
-            displayName = "TeaVM library plugin"
-            description = "Installs TeaVM DSL for consuming TeaVM libraries and running tests in a browser"
+            displayName = "MokaVM library plugin"
+            description = "Configures MokaVM libraries and browser tests"
             tags = listOf("teavm", "javascript", "webassembly", "compiler", "aot-compiler")
         }
     }
@@ -127,7 +127,7 @@ publishing {
     publications {
         create<MavenPublication>("pluginMaven") {
             groupId = "org.ngengine"
-            artifactId = "teavm-gradle-plugin"
+            artifactId = "mokavm-gradle-plugin"
         }
     }
 }

@@ -19,7 +19,7 @@ import org.teavm.gradle.api.SourceFilePolicy
 plugins {
     java
     war
-    id("org.teavm")
+    id("org.ngengine.mokavm")
 }
 
 configurations {

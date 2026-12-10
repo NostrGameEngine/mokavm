@@ -50,7 +50,7 @@ import org.teavm.idea.BuildConfig;
 import org.teavm.idea.devserver.ui.TeaVMDevServerConsole;
 
 public class TeaVMDevServerRunState implements RunProfileState {
-    private static final String MARKER_ARTIFACT = "org.teavm:teavm-classlib:";
+    private static final String MARKER_ARTIFACT = "org.ngengine:mokavm-classlib:";
     private final TeaVMDevServerConfiguration configuration;
     private final TextConsoleBuilder consoleBuilder;
     private final Project project;

@@ -105,7 +105,7 @@ public class TeaVMDownloader implements Closeable {
     }
 
     private String downloadFileList(HttpClient client) throws IOException, URISyntaxException, InterruptedException {
-        var path = "org/ngengine/teavm-devserver-runner/" + version + "/teavm-devserver-runner-" + version
+        var path = "org/ngengine/mokavm-devserver-runner/" + version + "/mokavm-devserver-runner-" + version
                 + "-dependencies.txt";
         if (version.endsWith("-SNAPSHOT")) {
             var localPath = System.getProperty("user.home") + "/.m2/repository/" + path;
