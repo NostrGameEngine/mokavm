@@ -66,7 +66,7 @@ val unpackTeaVMClasslib = tasks.register<Copy>("unpackTeaVMClassLib") {
     from(provider {
         classlibInput.map { zipTree(it) }
     })
-    exclude("META-INF/MANIFEST.MF")
+    exclude("META-INF/MANIFEST.MF", "META-INF/LICENSE", "META-INF/NOTICE")
     into(classLibTmpDir)
 }
 
