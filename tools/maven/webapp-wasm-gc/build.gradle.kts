@@ -30,5 +30,5 @@ tasks.processResources {
 
 teavmPublish {
     artifactId = "teavm-maven-webapp-wasm-gc"
-    packaging = "maven-archetype"
+    packaging = "jar"
 }
