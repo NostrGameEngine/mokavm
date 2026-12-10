@@ -52,6 +52,8 @@ import org.teavm.backend.wasm.model.instruction.WasmIntUnaryOperation;
 import org.teavm.backend.wasm.model.instruction.WasmNullCondition;
 import org.teavm.backend.wasm.model.instruction.WasmSignedType;
 import org.teavm.backend.wasm.types.PreciseTypeInference;
+import org.teavm.backend.wasm.types.PreciseTypeKind;
+import org.teavm.backend.wasm.types.PreciseValueType;
 import org.teavm.common.GraphBuilder;
 import org.teavm.flow.FlowReconstruction;
 import org.teavm.flow.FlowTreeNode;
@@ -185,16 +187,7 @@ public class WasmCodeGenerator implements InstructionVisitor, FlowTreeNodeVisito
         typeInference.ensure();
         currentFirstVariable = firstVariable;
         for (var i = firstVariable; i < program.variableCount(); ++i) {
-            var varType = typeInference.typeOf(i);
-            WasmType wasmType;
-            if (varType == null) {
-                wasmType = WasmType.ANY;
-            } else if (varType.isArrayUnwrap) {
-                var arrayType = context.classInfoProvider().getClassInfo(varType.valueType).getArray();
-                wasmType = arrayType.getReference();
-            } else {
-                wasmType = context.typeMapper().mapType(varType.valueType);
-            }
+            var wasmType = mapPreciseType(typeInference.typeOf(i));
             var local = new WasmLocal(wasmType, program.variableAt(i).getDebugName());
             function.add(local);
         }
@@ -512,10 +505,7 @@ public class WasmCodeGenerator implements InstructionVisitor, FlowTreeNodeVisito
 
     @Override
     public void visit(NullConstantInstruction insn) {
-        var type = typeInference.typeOf(insn.getReceiver());
-        var wasmType = context.typeMapper().mapType(type != null
-                ? type.valueType
-                : ValueType.object("java.lang.Object"));
+        var wasmType = mapPreciseType(typeInference.typeOf(insn.getReceiver()));
         emitConstant(insn.getReceiver(), wasmType == WasmType.INT32
                 ? b -> b.i32Const(0)
                 : b -> b.nullConst((WasmType.Reference) wasmType));
@@ -762,8 +752,12 @@ public class WasmCodeGenerator implements InstructionVisitor, FlowTreeNodeVisito
 
     @Override
     public void visit(CastInstruction insn) {
-        emitLocal(builder, insn.getValue());
-        generateCast(insn);
+        if (isNullOnly(insn.getValue())) {
+            emitNull(mapToLocal(insn.getReceiver()).getType());
+        } else {
+            emitLocal(builder, insn.getValue());
+            generateCast(insn);
+        }
         builder.setLocal(mapToLocal(insn.getReceiver()));
     }
 
@@ -775,7 +769,7 @@ public class WasmCodeGenerator implements InstructionVisitor, FlowTreeNodeVisito
             }
         }
 
-        var sourceType = context.typeMapper().mapType(typeInference.typeOf(insn.getValue()).valueType);
+        var sourceType = mapPreciseType(typeInference.typeOf(insn.getValue()));
         if (!(sourceType instanceof WasmType.Reference sourceRef)) {
             return;
         }
@@ -1460,6 +1454,11 @@ public class WasmCodeGenerator implements InstructionVisitor, FlowTreeNodeVisito
 
     @Override
     public void visit(UnwrapArrayInstruction insn) {
+        if (isNullOnly(insn.getArray())) {
+            emitNull(mapToLocal(insn.getReceiver()).getType());
+            builder.setLocal(mapToLocal(insn.getReceiver()));
+            return;
+        }
         emitLocal(builder, insn.getArray());
         var type = typeInference.typeOf(insn.getArray());
         var arrayType = (WasmType.CompositeReference) context.typeMapper().mapType(type.valueType);
@@ -1470,12 +1469,17 @@ public class WasmCodeGenerator implements InstructionVisitor, FlowTreeNodeVisito
 
     @Override
     public void visit(GetElementInstruction insn) {
-        var arrayValueType = typeInference.typeOf(insn.getArray()).valueType;
-        var arrayType = (WasmType.CompositeReference) context.typeMapper().mapType(arrayValueType);
-        var arrayWrapperStruct = (WasmStructure) arrayType.composite;
-        var arrayFieldType = (WasmType.CompositeReference) arrayWrapperStruct.getFields()
-                .get(WasmGCClassInfoProvider.ARRAY_DATA_FIELD_OFFSET).getType().asUnpackedType();
-        var wasmArray = (WasmArray) arrayFieldType.composite;
+        WasmArray wasmArray;
+        if (isNullOnly(insn.getArray())) {
+            wasmArray = arrayTypeForElement(insn.getType());
+        } else {
+            var arrayValueType = typeInference.typeOf(insn.getArray()).valueType;
+            var arrayType = (WasmType.CompositeReference) context.typeMapper().mapType(arrayValueType);
+            var arrayWrapperStruct = (WasmStructure) arrayType.composite;
+            var arrayFieldType = (WasmType.CompositeReference) arrayWrapperStruct.getFields()
+                    .get(WasmGCClassInfoProvider.ARRAY_DATA_FIELD_OFFSET).getType().asUnpackedType();
+            wasmArray = (WasmArray) arrayFieldType.composite;
+        }
         emitLocals(builder, insn.getArray(), insn.getIndex());
         switch (insn.getType()) {
             case BYTE:
@@ -1492,9 +1496,11 @@ public class WasmCodeGenerator implements InstructionVisitor, FlowTreeNodeVisito
                 break;
         }
         if (insn.getType() == ArrayElementType.OBJECT) {
-            var targetType = typeInference.typeOf(insn.getReceiver());
-            var wasmTargetType = (WasmType.Reference) context.typeMapper().mapType(targetType.valueType);
-            if (!isExtern(wasmTargetType)) {
+            var wasmTargetType = (WasmType.Reference) mapToLocal(insn.getReceiver()).getType();
+            if (isBottom(wasmTargetType)) {
+                builder.drop();
+                emitNull(wasmTargetType);
+            } else if (!isExtern(wasmTargetType)) {
                 builder.cast(wasmTargetType);
             }
         }
@@ -1504,7 +1510,11 @@ public class WasmCodeGenerator implements InstructionVisitor, FlowTreeNodeVisito
     @Override
     public void visit(PutElementInstruction insn) {
         emitLocals(builder, insn.getArray(), insn.getIndex(), insn.getValue());
-        var array = switch (insn.getType()) {
+        builder.arraySet(arrayTypeForElement(insn.getType()));
+    }
+
+    private WasmArray arrayTypeForElement(ArrayElementType elementType) {
+        return switch (elementType) {
             case BYTE -> {
                 yield context.classInfoProvider().getPrimitiveArrayType(WasmStorageType.INT8);
             }
@@ -1527,7 +1537,6 @@ public class WasmCodeGenerator implements InstructionVisitor, FlowTreeNodeVisito
                 yield context.classInfoProvider().getObjectArrayType();
             }
         };
-        builder.arraySet(array);
     }
 
     @Override
@@ -1604,17 +1613,22 @@ public class WasmCodeGenerator implements InstructionVisitor, FlowTreeNodeVisito
     }
 
     private void forceType(Variable variable, ValueType expectedValueType) {
-        var actualValueType = typeInference.typeOf(variable).valueType;
+        var actualPreciseType = typeInference.typeOf(variable);
+        if (actualPreciseType == null || actualPreciseType.kind != PreciseTypeKind.VALUE) {
+            return;
+        }
+        var actualValueType = actualPreciseType.valueType;
         if (expectedValueType.equals(actualValueType)) {
             return;
         }
-        var expectedType = context.typeMapper().mapType(actualValueType);
+        var expectedType = context.typeMapper().mapType(expectedValueType);
         var actualWasmType = context.typeMapper().mapType(actualValueType);
-        if (!(actualWasmType instanceof WasmType.CompositeReference actualWasmRef)) {
+        if (!(actualWasmType instanceof WasmType.CompositeReference actualWasmRef)
+                || !(expectedType instanceof WasmType.CompositeReference expectedWasmRef)) {
             return;
         }
         var actualComposite = actualWasmRef.composite;
-        var expectedComposite = ((WasmType.CompositeReference) expectedType).composite;
+        var expectedComposite = expectedWasmRef.composite;
         if (!(actualComposite instanceof WasmStructure actualStruct)
                 || !(expectedComposite instanceof WasmStructure expectedStruct)) {
             return;
@@ -1636,15 +1650,16 @@ public class WasmCodeGenerator implements InstructionVisitor, FlowTreeNodeVisito
     @Override
     public void visit(IsInstanceInstruction insn) {
         var type = insn.getType();
-        if (canCastNatively(type)) {
+        if (isNullOnly(insn.getValue())) {
+            builder.i32Const(0);
+        } else if (canCastNatively(type)) {
             var wasmType = context.classInfoProvider().getClassInfo(type).getStructure().getNonNullReference();
             emitLocal(builder, insn.getValue());
             builder.test(wasmType);
         } else {
             var block = builder.block(WasmType.INT32);
 
-            var sourceValueType = typeInference.typeOf(insn.getValue()).valueType;
-            var sourceType = context.typeMapper().mapType(sourceValueType);
+            var sourceType = mapPreciseType(typeInference.typeOf(insn.getValue()));
 
             if (sourceType instanceof WasmType.Reference ref) {
                 // Get the class ref and call supertype check
@@ -1678,8 +1693,7 @@ public class WasmCodeGenerator implements InstructionVisitor, FlowTreeNodeVisito
     @Override
     public void visit(NullCheckInstruction insn) {
         emitLocal(builder, insn.getValue());
-        var valueType = typeInference.typeOf(insn.getValue()).valueType;
-        var type = context.typeMapper().mapType(valueType);
+        var type = mapPreciseType(typeInference.typeOf(insn.getValue()));
         if (type instanceof WasmType.Reference) {
             var blockBuilder = builder.block(context.functionTypes().of(type, type).asBlock());
             blockBuilder.nullBranch(WasmNullCondition.NOT_NULL, blockBuilder);
@@ -1801,8 +1815,7 @@ public class WasmCodeGenerator implements InstructionVisitor, FlowTreeNodeVisito
     }
 
     private boolean isNativeReference(Variable variable) {
-        var type = typeInference.typeOf(variable);
-        return type != null && context.typeMapper().mapType(type.valueType) == WasmType.INT32;
+        return mapPreciseType(typeInference.typeOf(variable)) == WasmType.INT32;
     }
 
     private void insertPhis(WasmInstructionBuilder builder, BasicBlock target) {
@@ -1927,6 +1940,36 @@ public class WasmCodeGenerator implements InstructionVisitor, FlowTreeNodeVisito
         return type instanceof WasmType.SpecialReference ref && ref.kind == WasmType.SpecialReferenceKind.EXTERN;
     }
 
+
+    private WasmType mapPreciseType(PreciseValueType type) {
+        if (type == null) {
+            return WasmType.NONE;
+        }
+        return switch (type.kind) {
+            case NULL -> WasmType.NONE;
+            case NULL_EXTERN -> WasmType.NOEXTERN;
+            case NULL_ADDRESS -> WasmType.INT32;
+            case ARRAY_UNWRAP -> context.classInfoProvider().getClassInfo(type.valueType).getArray().getReference();
+            case VALUE -> context.typeMapper().mapType(type.valueType);
+        };
+    }
+
+    private boolean isNullOnly(Variable variable) {
+        var type = typeInference.typeOf(variable);
+        return type == null || type.isNull();
+    }
+
+    private static boolean isBottom(WasmType type) {
+        return type instanceof WasmType.SpecialReference ref && ref.kind.isBottom();
+    }
+
+    private void emitNull(WasmType type) {
+        if (type instanceof WasmType.Reference ref) {
+            builder.nullConst(ref);
+        } else {
+            builder.i32Const(0);
+        }
+    }
 
     private WasmLocal mapToLocal(Variable variable) {
         return currentWasmFunction.getLocalVariables().get(variable.getIndex() - currentFirstVariable);
