@@ -38,6 +38,31 @@ import org.teavm.junit.TestPlatform;
 @TeaVMTest
 public class ByteBufferTest {
     @Test
+    public void copyReadOnlyTypedViewsIntoArrays() {
+        var source = ByteBuffer.allocate(16);
+        source.putShort(0, (short) 42);
+        var shorts = new short[2];
+        java.nio.ShortBuffer.wrap(shorts).put(1, source.asShortBuffer().asReadOnlyBuffer(), 0, 1);
+        assertEquals(42, shorts[1]);
+        assertEquals(42, source.getShort(0));
+        source.putInt(4, 321);
+        var ints = new int[2];
+        java.nio.IntBuffer.wrap(ints).put(0, source.asIntBuffer().asReadOnlyBuffer(), 1, 1);
+        assertEquals(321, ints[0]);
+        assertEquals(321, source.getInt(4));
+        source.putLong(8, 7654321L);
+        var longs = new long[2];
+        java.nio.LongBuffer.wrap(longs).put(0, source.asLongBuffer().asReadOnlyBuffer(), 1, 1);
+        assertEquals(7654321L, longs[0]);
+        assertEquals(7654321L, source.getLong(8));
+        source.putDouble(8, -9.25);
+        var doubles = new double[2];
+        java.nio.DoubleBuffer.wrap(doubles).put(1, source.asDoubleBuffer().asReadOnlyBuffer(), 1, 1);
+        assertEquals(-9.25, doubles[1]);
+        assertEquals(-9.25, source.getDouble(8));
+    }
+
+    @Test
     public void allocatesDirect() {
         ByteBuffer buffer = ByteBuffer.allocateDirect(100);
         assertTrue(buffer.isDirect());

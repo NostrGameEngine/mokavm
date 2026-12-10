@@ -94,7 +94,7 @@ class TFloatBufferOverArray extends TFloatBufferImpl {
             System.arraycopy(src.array(), src.arrayOffset() + offset, array, start + index, length);
         } else {
             while (length-- > 0) {
-                src.putElement(offset++, getElement(index++));
+                putElement(index++, src.getElement(offset++));
             }
         }
     }

@@ -62,6 +62,24 @@ public class FloatBufferTest {
     }
 
     @Test
+    public void copyReadOnlyViewIntoArrayBuffer() {
+        var storage = ByteBuffer.allocate(24).order(ByteOrder.LITTLE_ENDIAN);
+        storage.position(4);
+        var vertices = storage.slice().order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer();
+        vertices.put(new float[]{ 7, -2.5f, 4.25f, 11 });
+        var source = vertices.asReadOnlyBuffer();
+        source.position(1).limit(3);
+        var output = FloatBuffer.wrap(new float[]{ 8, 8, 8, 8 });
+        output.position(1);
+        output.put(source);
+        assertArrayEquals(new float[]{ 8, -2.5f, 4.25f, 8 }, output.array(), 0f);
+        assertEquals(-2.5f, storage.getFloat(8));
+        assertEquals(4.25f, storage.getFloat(12));
+        assertEquals(3, source.position());
+        assertEquals(3, output.position());
+    }
+
+    @Test
     public void bulkTransferRelative() {
         var arr = new float[5];
         var buffer = FloatBuffer.wrap(arr);
