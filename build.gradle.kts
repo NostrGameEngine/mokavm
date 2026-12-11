@@ -20,6 +20,7 @@ plugins {
 }
 
 group = "org.ngengine"
+apply(from = "gradle/nge-release-repositories.gradle")
 
 idea.module.excludeDirs.add(File(rootDir, "build-dir"))
 

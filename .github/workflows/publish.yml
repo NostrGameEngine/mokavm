@@ -53,17 +53,20 @@ jobs:
           exit "${missing}"
 
       - name: Publish snapshot
+        env:
+          ORG_GRADLE_PROJECT_ngeRegistryToken: ${{ secrets.NGE_MAVEN_PUBLISH_TOKEN }}
         if: github.event_name == 'push'
         run: >-
           ./gradlew --no-daemon --no-configuration-cache
           build -x test
-          publishAllPublicationsToCentralSnapshotsRepository
+          publishAllPublicationsToCentralSnapshotsRepository ${{ secrets.NGE_MAVEN_PUBLISH_TOKEN != '' && 'publishAllPublicationsToNgeRegistryRepository' || '' }}
           --stacktrace
 
       - name: Publish release
         if: github.event_name == 'release'
         shell: bash
         env:
+          ORG_GRADLE_PROJECT_ngeRegistryToken: ${{ secrets.NGE_MAVEN_PUBLISH_TOKEN }}
           RELEASE_TAG: ${{ github.event.release.tag_name }}
         run: |
           set -euo pipefail
@@ -74,7 +77,7 @@ jobs:
           fi
           ./gradlew --no-daemon --no-configuration-cache \
             build -x test \
-            publishAllPublicationsToStagingRepository \
+            publishAllPublicationsToStagingRepository  ${{ secrets.NGE_MAVEN_PUBLISH_TOKEN != '' && 'publishAllPublicationsToNgeRegistryRepository' || '' }} \
             -Pteavm.mavenCentral.publish=true \
             -Pteavm.project.version="$version" \
             --stacktrace
