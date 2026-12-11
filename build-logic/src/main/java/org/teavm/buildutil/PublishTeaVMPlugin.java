@@ -17,6 +17,7 @@ package org.teavm.buildutil;
 
 import org.gradle.api.Plugin;
 import org.gradle.api.Project;
+import org.gradle.api.credentials.PasswordCredentials;
 import org.gradle.api.plugins.JavaPluginExtension;
 import org.gradle.api.publish.PublishingExtension;
 import org.gradle.api.publish.maven.MavenPublication;
@@ -51,6 +52,15 @@ public abstract class PublishTeaVMPlugin implements Plugin<Project> {
                 customizePublication(target, (MavenPublication) pluginMavenPublication, extension, false);
             }
             publishing.repositories(repositories -> {
+                if (target.getProviders().gradleProperty("releaseCandidate").map(Boolean::parseBoolean)
+                        .getOrElse(false)) {
+                    repositories.maven(repository -> {
+                        repository.setName("ngeStaging");
+                        repository.setUrl("https://maven.ngengine.org/staging/");
+                        repository.credentials(PasswordCredentials.class);
+                    });
+                    return;
+                }
                 var url = target.getProviders().gradleProperty("teavm.publish.url");
                 if (url.isPresent()) {
                     repositories.maven(repository -> {

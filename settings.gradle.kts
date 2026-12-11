@@ -65,9 +65,32 @@ include("bootstrap-compiler:junit-compiler")
 include("bootstrap-compiler:junit")
 
 val teavmVersion = providers.gradleProperty("teavm.project.version").get()
+val releaseCandidate = providers.gradleProperty("releaseCandidate").map { it.toBoolean() }.getOrElse(false)
+val development = teavmVersion.endsWith("-SNAPSHOT", ignoreCase = true)
+if (releaseCandidate) {
+    require(teavmVersion.matches(Regex("""[0-9][0-9A-Za-z]*(?:[.-][0-9A-Za-z]+)*""")) &&
+            !Regex("""(?i)-(SNAPSHOT|RC)(?:$|[-.])""").containsMatchIn(teavmVersion)) {
+        "Set -Pteavm.project.version to the final artifact version for an RC build"
+    }
+}
 
 gradle.allprojects {
     repositories {
+        if (development) {
+            maven("https://central.sonatype.com/repository/maven-snapshots/") {
+                mavenContent { snapshotsOnly() }
+            }
+            maven("https://maven.ngengine.org/snapshots/") {
+                content { includeGroupByRegex("""org\.ngengine(\..*)?""") }
+                mavenContent { snapshotsOnly() }
+            }
+        }
+        if (development || releaseCandidate) {
+            maven("https://maven.ngengine.org/staging/") {
+                content { includeGroupByRegex("""org\.ngengine(\..*)?""") }
+                mavenContent { releasesOnly() }
+            }
+        }
         mavenCentral()
     }
     version = teavmVersion

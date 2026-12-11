@@ -25,6 +25,9 @@ import org.jreleaser.model.api.deploy.maven.MavenCentralMavenDeployer;
 public class ReleaseTeaVMPlugin implements Plugin<Project> {
     @Override
     public void apply(Project target) {
+        if (target.getProviders().gradleProperty("releaseCandidate").map(Boolean::parseBoolean).getOrElse(false)) {
+            return;
+        }
         var publish = Boolean.parseBoolean(target.getProviders().gradleProperty("teavm.mavenCentral.publish")
                 .getOrElse("false"));
         if (publish) {
