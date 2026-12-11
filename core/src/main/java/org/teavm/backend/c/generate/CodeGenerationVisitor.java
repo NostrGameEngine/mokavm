@@ -197,7 +197,21 @@ public class CodeGenerationVisitor implements ExprVisitor, StatementVisitor {
     @Override
     public void visit(BinaryExpr expr) {
         pushLocation(expr.getLocation());
+        CVariableType leftType = null;
+        String leftTemporary = null;
         try {
+            if (expr.getType() != null && expr.getOperation() != BinaryOperation.AND
+                    && expr.getOperation() != BinaryOperation.OR
+                    && !isSimpleOperand(expr.getFirstOperand()) && !isSimpleOperand(expr.getSecondOperand())) {
+                // Java evaluates operands left to right. In C the operands of most operators and
+                // the arguments to arithmetic helpers are unsequenced. Inlined calls in either
+                // operand can otherwise overwrite the same receiver temporary or call site.
+                leftType = CVariableType.valueOf(expr.getType().name());
+                leftTemporary = allocTemporaryVariable(leftType);
+                writer.print("(").print(leftTemporary).print(" = (");
+                expr.getFirstOperand().acceptVisitor(this);
+                writer.print("), ");
+            }
             switch (expr.getOperation()) {
                 case DIVIDE_CHECKED:
                 case MODULO_CHECKED: {
@@ -210,7 +224,7 @@ public class CodeGenerationVisitor implements ExprVisitor, StatementVisitor {
                             ? "teavm_checkedDiv_" : "teavm_checkedRem_");
                     writer.print(expr.getType() == OperationType.LONG ? "i64" : "i32");
                     writer.print("(");
-                    expr.getFirstOperand().acceptVisitor(this);
+                    writeLeftOperand(expr, leftTemporary);
                     writer.print(", ");
                     expr.getSecondOperand().acceptVisitor(this);
                     writer.print(")");
@@ -243,7 +257,7 @@ public class CodeGenerationVisitor implements ExprVisitor, StatementVisitor {
                             break;
                     }
                     writer.print("(");
-                    expr.getFirstOperand().acceptVisitor(this);
+                    writeLeftOperand(expr, leftTemporary);
                     writer.print(", ");
                     expr.getSecondOperand().acceptVisitor(this);
                     writer.print(")");
@@ -253,7 +267,7 @@ public class CodeGenerationVisitor implements ExprVisitor, StatementVisitor {
                     // Shift in unsigned type, since left shift of negative number is undefined behaviour in C
                     String type = expr.getType() == OperationType.LONG ? "int64_t" : "int32_t";
                     writer.print("((" + type + ") ((u" + type + ") ");
-                    expr.getFirstOperand().acceptVisitor(this);
+                    writeLeftOperand(expr, leftTemporary);
                     writer.print(expr.getOperation() == BinaryOperation.LEFT_SHIFT ? " << " : " >> ");
                     writeShiftAmount(expr);
                     writer.print("))");
@@ -261,7 +275,7 @@ public class CodeGenerationVisitor implements ExprVisitor, StatementVisitor {
                 }
                 case RIGHT_SHIFT:
                     writer.print("(");
-                    expr.getFirstOperand().acceptVisitor(this);
+                    writeLeftOperand(expr, leftTemporary);
                     writer.print(" >> ");
                     writeShiftAmount(expr);
                     writer.print(")");
@@ -271,14 +285,14 @@ public class CodeGenerationVisitor implements ExprVisitor, StatementVisitor {
                     switch (expr.getType()) {
                         case FLOAT:
                             writer.print("fmodf(");
-                            expr.getFirstOperand().acceptVisitor(this);
+                            writeLeftOperand(expr, leftTemporary);
                             writer.print(", ");
                             expr.getSecondOperand().acceptVisitor(this);
                             writer.print(")");
                             return;
                         case DOUBLE:
                             writer.print("fmod(");
-                            expr.getFirstOperand().acceptVisitor(this);
+                            writeLeftOperand(expr, leftTemporary);
                             writer.print(", ");
                             expr.getSecondOperand().acceptVisitor(this);
                             writer.print(")");
@@ -294,7 +308,7 @@ public class CodeGenerationVisitor implements ExprVisitor, StatementVisitor {
             }
 
             writer.print("(");
-            expr.getFirstOperand().acceptVisitor(this);
+            writeLeftOperand(expr, leftTemporary);
 
             String op;
             switch (expr.getOperation()) {
@@ -354,7 +368,23 @@ public class CodeGenerationVisitor implements ExprVisitor, StatementVisitor {
             expr.getSecondOperand().acceptVisitor(this);
             writer.print(")");
         } finally {
+            if (leftTemporary != null) {
+                writer.print(")");
+                freeTemporaryVariable(leftType);
+            }
             popLocation(expr.getLocation());
+        }
+    }
+
+    private static boolean isSimpleOperand(Expr expr) {
+        return expr instanceof VariableExpr || expr instanceof ConstantExpr;
+    }
+
+    private void writeLeftOperand(BinaryExpr expr, String temporary) {
+        if (temporary != null) {
+            writer.print(temporary);
+        } else {
+            expr.getFirstOperand().acceptVisitor(this);
         }
     }
 
