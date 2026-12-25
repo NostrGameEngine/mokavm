@@ -62,6 +62,10 @@ public final class Console {
         }
     }
 
+    @JSBody(params = "message", script = "if (typeof console !== 'undefined' && typeof console.warn === 'function') {"
+            + " console.warn(message); }")
+    public static native void warn(String message);
+
     @JSBody(params = "b", script = "$rt_putStderr(b);")
     private static native void writeJs(int b);
 

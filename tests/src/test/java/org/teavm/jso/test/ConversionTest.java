@@ -262,6 +262,25 @@ public class ConversionTest {
     }
     
     @Test
+    @OnlyPlatform({TestPlatform.WEBASSEMBLY_GC, BootstrapWasmGCTestPlatform.ID})
+    public void passHeapByteBuffer() {
+        var buffer = ByteBuffer.wrap(new byte[] { 10, 20, -1, 40, 50 });
+        var whole = Int8Array.fromJavaBuffer(buffer);
+        assertEquals(5, whole.getLength());
+        assertEquals(-1, whole.get(2));
+        whole.set(0, (byte) 42);
+        assertEquals(10, buffer.get(0));
+        var view = buffer.position(1).slice().asReadOnlyBuffer().position(1).limit(3);
+        var bytes = Int8Array.fromJavaBuffer(view);
+        assertEquals(2, bytes.getLength());
+        assertEquals(-1, bytes.get(0));
+        assertEquals(40, bytes.get(1));
+        assertEquals(1, view.position());
+        assertEquals(3, view.limit());
+        assertEquals(0, Int8Array.fromJavaBuffer(ByteBuffer.allocate(0)).getLength());
+    }
+
+    @Test
     public void passBuffer() {
         var buffer = ByteBuffer.allocateDirect(8)
                 .order(ByteOrder.nativeOrder())

@@ -16,6 +16,9 @@
 package org.teavm.classlib.java.nio;
 
 import java.nio.Buffer;
+import java.nio.ByteBuffer;
+import org.teavm.classlib.PlatformDetector;
+import org.teavm.classlib.impl.console.Console;
 import org.teavm.interop.Address;
 import org.teavm.interop.Import;
 import org.teavm.jso.JSObject;
@@ -34,6 +37,8 @@ import org.teavm.jso.typedarrays.Uint8Array;
 import org.teavm.runtime.heap.Heap;
 
 public final class TJSBufferHelper {
+    private static boolean warnedAboutHeapCopy;
+
     public static class WasmGC {
         private WasmGC() {
         }
@@ -61,6 +66,21 @@ public final class TJSBufferHelper {
 
     static ArrayBufferView getArrayBufferView(Buffer buffer) {
         if (!(((Object) buffer) instanceof TArrayBufferViewProvider)) {
+            if (PlatformDetector.isWebAssemblyGC() && buffer instanceof ByteBuffer bytes && !bytes.isDirect()) {
+                if (!warnedAboutHeapCopy) {
+                    warnedAboutHeapCopy = true;
+                    Console.warn("MokaVM WasmGC: Copied a heap ByteBuffer to JavaScript. "
+                            + "Use a direct ByteBuffer to avoid this copy. JavaScript writes will not update "
+                            + "the original buffer. This warning is shown once.");
+                }
+                // A JS-owned snapshot can outlive the call. Never expose bytes outside the selected range.
+                if (bytes.hasArray() && bytes.remaining() == bytes.array().length) {
+                    return Int8Array.copyFromJavaArray(bytes.array());
+                }
+                var copy = new byte[bytes.remaining()];
+                bytes.duplicate().get(copy);
+                return Int8Array.copyFromJavaArray(copy);
+            }
             throw new IllegalArgumentException("This buffer is not allocated in linear memory and does not "
                     + "wrap native JS buffer");
         }
