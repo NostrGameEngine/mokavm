@@ -17,6 +17,7 @@ package org.teavm.classlib.java.lang;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import java.io.BufferedReader;
 import java.io.IOException;
@@ -63,6 +64,16 @@ public class ClassLoaderTest {
     public void returnsNullForNonExistentResource() {
         var input = ClassLoader.getSystemClassLoader().getResourceAsStream("non-existent-resource.txt");
         assertNull(input);
+    }
+
+    @Test
+    public void missingResourceHasNoUrls() throws IOException {
+        var loader = ClassLoader.getSystemClassLoader();
+        var name = "non-existent-resource.txt";
+        assertNull(loader.getResource(name));
+        assertNull(ClassLoader.getSystemResource(name));
+        assertFalse(loader.getResources(name).hasMoreElements());
+        assertFalse(ClassLoader.getSystemResources(name).hasMoreElements());
     }
 
     private static String loadResource(String name) {

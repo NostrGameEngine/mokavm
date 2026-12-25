@@ -16,7 +16,11 @@
 package org.teavm.classlib.java.lang;
 
 import java.io.ByteArrayInputStream;
+import java.io.IOException;
 import java.io.InputStream;
+import java.net.URL;
+import java.util.Collections;
+import java.util.Enumeration;
 import org.teavm.backend.javascript.spi.InjectedBy;
 import org.teavm.classlib.impl.Base64Impl;
 import org.teavm.interop.NoSideEffects;
@@ -63,6 +67,30 @@ public abstract class TClassLoader extends TObject {
 
     public static InputStream getSystemResourceAsStream(String name) {
         return getSystemClassLoader().getResourceAsStream(name);
+    }
+
+    public static URL getSystemResource(String name) {
+        return getSystemClassLoader().getResource(name);
+    }
+
+    public static Enumeration<URL> getSystemResources(String name) throws IOException {
+        return getSystemClassLoader().getResources(name);
+    }
+
+    /**
+     * Embedded resources are byte streams without a stable URL.
+     * Use {@link #getResourceAsStream(String)} to read them.
+     */
+    public URL getResource(String name) {
+        return null;
+    }
+
+    /**
+     * There are no class path directories to enumerate at runtime.
+     * Optional resource scanners can proceed without discovering any URLs.
+     */
+    public Enumeration<URL> getResources(String name) throws IOException {
+        return Collections.emptyEnumeration();
     }
 
     @JSBody(params = "resource", script = "return resource !== null && resource !== void 0 ? resource : null;")
