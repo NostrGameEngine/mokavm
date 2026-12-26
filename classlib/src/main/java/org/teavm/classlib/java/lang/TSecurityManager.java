@@ -15,10 +15,22 @@
  */
 package org.teavm.classlib.java.lang;
 
-// Note: this class is left empty on purpose -
-//  functionality is intended to be added as need arises
+import java.util.ArrayList;
 public class TSecurityManager {
 
     public TSecurityManager() {
+    }
+
+    /** Best-effort caller information for legacy diagnostics on AOT targets. */
+    protected Class<?>[] getClassContext() {
+        var classes = new ArrayList<Class<?>>();
+        for (var frame : Thread.currentThread().getStackTrace()) {
+            try {
+                classes.add(Class.forName(frame.getClassName(), false, ClassLoader.getSystemClassLoader()));
+            } catch (ClassNotFoundException e) {
+                // Inlined and native frames may not have runtime class metadata.
+            }
+        }
+        return classes.toArray(new Class<?>[0]);
     }
 }

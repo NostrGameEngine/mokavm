@@ -40,6 +40,7 @@ public class TThread extends TObject implements TRunnable {
     public Object key;
 
     private String name;
+    private TClassLoader contextClassLoader;
     private boolean alive = true;
     TRunnable target;
 
@@ -58,6 +59,7 @@ public class TThread extends TObject implements TRunnable {
     public TThread(TRunnable target, String name) {
         if (currentThread != null) {
             priority = currentThread.priority;
+            contextClassLoader = currentThread.contextClassLoader;
         }
         this.name = name;
         this.target = target;
@@ -273,7 +275,11 @@ public class TThread extends TObject implements TRunnable {
     }
 
     public TClassLoader getContextClassLoader() {
-        return TClassLoader.getSystemClassLoader();
+        return contextClassLoader != null ? contextClassLoader : TClassLoader.getSystemClassLoader();
+    }
+
+    public void setContextClassLoader(TClassLoader loader) {
+        contextClassLoader = loader;
     }
     
     public UncaughtExceptionHandler getUncaughtExceptionHandler() {

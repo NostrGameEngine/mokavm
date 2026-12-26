@@ -49,6 +49,10 @@ public abstract class TClassLoader extends TObject {
         return systemClassLoader;
     }
 
+    public Class<?> loadClass(String name) throws ClassNotFoundException {
+        return Class.forName(name, false, ClassLoader.getSystemClassLoader());
+    }
+
     public InputStream getResourceAsStream(String name) {
         if (resources == null) {
             resources = supplyResources();
