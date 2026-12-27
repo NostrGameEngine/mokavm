@@ -49,11 +49,9 @@ class TDecimalFormatParser {
             throw new IllegalArgumentException("Positive number pattern not found in " + string);
         }
         parseNumber(true);
+        positiveSuffix = parseText(true, false);
         negativePrefix = null;
         negativeSuffix = null;
-        if (index < string.length() && string.charAt(index) != ';') {
-            positiveSuffix = parseText(true, false);
-        }
         if (index < string.length()) {
             if (string.charAt(index++) != ';') {
                 throw new IllegalArgumentException("Expected ';' at " + index + " in " + string);

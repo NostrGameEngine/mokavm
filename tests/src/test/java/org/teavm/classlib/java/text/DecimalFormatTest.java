@@ -71,6 +71,17 @@ public class DecimalFormatTest {
     }
 
     @Test
+    public void missingSuffixIsEmpty() {
+        var format = createFormat("#,##0.###");
+        assertEquals("", format.getPositiveSuffix());
+        assertEquals("", format.getNegativeSuffix());
+
+        format.applyPattern("0;(0)");
+        assertEquals("", format.getPositiveSuffix());
+        assertEquals(")", format.getNegativeSuffix());
+    }
+
+    @Test
     public void parsesPrefixAndSuffixInPattern() {
         DecimalFormat format = createFormat("(00)");
         assertEquals(2, format.getMinimumIntegerDigits());
