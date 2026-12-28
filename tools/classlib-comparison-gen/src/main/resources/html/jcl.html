@@ -1,22 +1,55 @@
-<!DOCTYPE html>
-<html>
-  <head>
-    <title>JCL emulation information</title>
-    <meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/>
-    <link rel="stylesheet" href="jcl.css" type="text/css"/>
-  </head>
-  <body>
-    <table>
-      <thead>
-        <tr>
-          <th>Item</th>
-          <th>% of partially implemented</th>
-          <th>% of fully implemented</th>
-        </tr>
-      </thead>
-      <tbody>
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Java Class Library coverage · MokaVM</title>
+  <link rel="stylesheet" href="jcl.css">
+</head>
+<body>
+  <header>
+    <a href="https://github.com/NostrGameEngine/mokavm">MokaVM</a>
+    <span>JDK ${JDK} &nbsp; <!-- revision --></span>
+  </header>
+  <main>
+    <h1>Java Class Library coverage</h1>
+    <p>Compare MokaVM with the exported <code>java.*</code> packages in JDK ${JDK}.
+      Coverage counts public and protected API signatures, including inherited methods.
+      Runtime behavior can vary by backend.</p>
+    <dl>
+      <div><dt>Total types</dt><dd>${TOTAL}</dd></div>
+      <div class="Complete"><dt>Complete</dt><dd>${COMPLETE}</dd></div>
+      <div class="Partial"><dt>Partial</dt><dd>${PARTIAL}</dd></div>
+      <div class="Missing"><dt>Missing</dt><dd>${MISSING}</dd></div>
+    </dl>
+    <input hidden type="search" aria-label="Search packages and classes" placeholder="Search packages and classes">
+    <table aria-label="Coverage by package and class">
+      <thead><tr><th>Package or class</th><th>Status</th><th>Coverage</th></tr></thead>
+      <tbody id="packages">
         ${CONTENT}
       </tbody>
     </table>
-  </body>
+    <p id="empty" role="status" hidden>No matching packages or classes.</p>
+  </main>
+  <script>
+    const search = document.querySelector("input");
+    const classes = document.getElementById("classes");
+    const rows = Array.from(document.querySelectorAll("tbody tr"), row => ({
+      row, name: row.cells[0].textContent.toLowerCase().replaceAll("$", ".")
+    }));
+    function filter() {
+      const term = search.value.trim().toLowerCase().replaceAll("$", ".");
+      classes.hidden = !term;
+      let matches = 0;
+      for (const {row, name} of rows) {
+        row.hidden = !name.includes(term);
+        if (!row.hidden) matches++;
+      }
+      document.getElementById("empty").hidden = matches > 0;
+    }
+    search.hidden = false;
+    search.addEventListener("input", filter);
+    window.addEventListener("pageshow", filter);
+  </script>
+</body>
 </html>

@@ -16,9 +16,18 @@
 package org.teavm.tools.classlibcomparison;
 
 import java.util.Map;
-import org.objectweb.asm.*;
-import org.teavm.model.*;
+import org.objectweb.asm.ClassVisitor;
+import org.objectweb.asm.FieldVisitor;
+import org.objectweb.asm.MethodVisitor;
+import org.objectweb.asm.Opcodes;
+import org.teavm.model.AccessLevel;
 import org.teavm.model.ClassReader;
+import org.teavm.model.ClassReaderSource;
+import org.teavm.model.ElementModifier;
+import org.teavm.model.FieldReader;
+import org.teavm.model.MemberReader;
+import org.teavm.model.MethodDescriptor;
+import org.teavm.model.MethodReader;
 import org.teavm.parsing.AsmUtil;
 
 class JCLComparisonVisitor extends ClassVisitor {
@@ -69,49 +78,57 @@ class JCLComparisonVisitor extends ClassVisitor {
 
     @Override
     public FieldVisitor visitField(int access, String name, String desc, String signature, Object value) {
-        if (classReader == null || (access & (Opcodes.ACC_PUBLIC | Opcodes.ACC_PROTECTED)) == 0) {
+        if (jclClass == null || (access & (Opcodes.ACC_PUBLIC | Opcodes.ACC_PROTECTED)) == 0) {
             return null;
         }
         JCLItem item = new JCLItem(JCLItemType.FIELD, name + ":" + desc);
-        FieldReader field = classReader.getField(name);
-        item.status = field != null ? JCLStatus.FOUND : JCLStatus.MISSING;
-        item.visibility = (access & Opcodes.ACC_PROTECTED) != 0 ? JCLVisibility.PROTECTED : JCLVisibility.PUBLIC;
-        jclClass.items.add(item);
-        if (item.status == JCLStatus.MISSING) {
-            jclClass.status = JCLStatus.PARTIAL;
-        }
+        FieldReader field = classReader != null ? classReader.getField(name) : null;
+        item.status = matchesAccess(field, access) && field.getType().toString().equals(desc)
+                ? JCLStatus.FOUND : JCLStatus.MISSING;
+        addItem(item, access);
         return null;
     }
 
     @Override
     public MethodVisitor visitMethod(int access, String name, String desc, String signature, String[] exceptions) {
-        if (classReader == null || (access & (Opcodes.ACC_PUBLIC | Opcodes.ACC_PROTECTED)) == 0) {
+        if (jclClass == null || (access & (Opcodes.ACC_PUBLIC | Opcodes.ACC_PROTECTED)) == 0) {
             return null;
         }
 
         JCLItem item = new JCLItem(JCLItemType.METHOD, name + desc);
-        MethodReader method = findMethod(classReader, MethodDescriptor.parse(name + desc));
-        if (method == null) {
+        MethodReader method = classReader != null
+                ? findMethod(classReader, MethodDescriptor.parse(name + desc)) : null;
+        if (!matchesAccess(method, access)
+                || (access & Opcodes.ACC_ABSTRACT) == 0 && method.hasModifier(ElementModifier.ABSTRACT)) {
             item.status = JCLStatus.MISSING;
         } else {
-            if ((access & Opcodes.ACC_ABSTRACT) == 0 && method.hasModifier(ElementModifier.ABSTRACT)) {
-                item.status = JCLStatus.MISSING;
-            } else {
-                item.status = method.getOwnerName().equals(classReader.getName())
-                        ? JCLStatus.FOUND : JCLStatus.PARTIAL;
-            }
+            item.status = method.getOwnerName().equals(classReader.getName())
+                    ? JCLStatus.FOUND : JCLStatus.PARTIAL;
         }
+        addItem(item, access);
+        return null;
+    }
+
+    private boolean matchesAccess(MemberReader member, int access) {
+        boolean isStatic = (access & Opcodes.ACC_STATIC) != 0;
+        if (member == null || member.hasModifier(ElementModifier.STATIC) != isStatic) {
+            return false;
+        }
+        return member.getLevel() == AccessLevel.PUBLIC
+                || member.getLevel() == AccessLevel.PROTECTED && (access & Opcodes.ACC_PROTECTED) != 0;
+    }
+
+    private void addItem(JCLItem item, int access) {
         item.visibility = (access & Opcodes.ACC_PROTECTED) != 0 ? JCLVisibility.PROTECTED : JCLVisibility.PUBLIC;
         jclClass.items.add(item);
-        if (item.status == JCLStatus.MISSING) {
+        if (item.status == JCLStatus.MISSING && jclClass.status == JCLStatus.FOUND) {
             jclClass.status = JCLStatus.PARTIAL;
         }
-        return null;
     }
 
     private MethodReader findMethod(ClassReader cls, MethodDescriptor desc) {
         MethodReader method = cls.getMethod(desc);
-        if (method != null) {
+        if (method != null || desc.getName().equals("<init>")) {
             return method;
         }
         if (cls.getParent() != null) {
@@ -136,9 +153,10 @@ class JCLComparisonVisitor extends ClassVisitor {
     }
 
     @Override
-    public void visitNestHost(String nestHost) {
-        if (jclClass != null) {
-            jclClass.outer = nestHost.replace('/', '.');
+    public void visitInnerClass(String name, String outerName, String innerName, int access) {
+        if (jclClass != null && outerName != null
+                && name.replace('/', '.').equals(jclPackage.name + "." + jclClass.name)) {
+            jclClass.outer = outerName.replace('/', '.');
         }
     }
 }

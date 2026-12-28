@@ -21,31 +21,35 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStreamWriter;
 import java.io.Writer;
+import java.lang.module.ModuleDescriptor;
+import java.lang.module.ModuleFinder;
+import java.lang.module.ModuleReference;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.FileSystemNotFoundException;
+import java.nio.file.DirectoryStream;
 import java.nio.file.FileSystems;
-import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.SimpleFileVisitor;
-import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.Type;
 import org.teavm.model.ReferenceCache;
 import org.teavm.parsing.ClasspathClassHolderSource;
 import org.teavm.parsing.ClasspathResourceProvider;
+import org.teavm.parsing.resource.Resource;
 
 public class JCLComparisonBuilder {
-    private static final String CLASS_SUFFIX = ".class";
     private static final String TEMPLATE_PLACEHOLDER = "${CONTENT}";
     private ClassLoader classLoader = JCLComparisonBuilder.class.getClassLoader();
-    private JCLComparisonVisitor visitor;
+    private final Set<String> classNames = new HashSet<>();
     private String outputDirectory;
 
     public ClassLoader getClassLoader() {
@@ -69,7 +73,7 @@ public class JCLComparisonBuilder {
             System.err.println("Usage: -output <directory>");
             System.exit(1);
         }
-        var builder = new JCLComparisonBuilder();
+        JCLComparisonBuilder builder = new JCLComparisonBuilder();
 
         for (int i = 0; i < args.length; ++i) {
             if (args[i].equals("-output")) {
@@ -81,7 +85,7 @@ public class JCLComparisonBuilder {
     }
 
     public void buildComparisonReport() throws IOException {
-        var packages = buildModel();
+        List<JCLPackage> packages = buildModel();
         processModel(packages);
         new File(outputDirectory).mkdirs();
         copyResource("html/class_obj.png");
@@ -102,7 +106,7 @@ public class JCLComparisonBuilder {
         packagesDirectory.mkdirs();
         for (JCLPackage pkg : packages) {
             File file = new File(packagesDirectory, pkg.name + ".html");
-            try (Writer out = new OutputStreamWriter(new FileOutputStream(file))) {
+            try (Writer out = Files.newBufferedWriter(file.toPath())) {
                 generatePackageHtml(out, pkg);
             }
         }
@@ -111,7 +115,7 @@ public class JCLComparisonBuilder {
         for (JCLPackage pkg : packages) {
             for (JCLClass cls : pkg.classes) {
                 File file = new File(classesDirectory, pkg.name + "." + cls.name + ".html");
-                try (Writer out = new OutputStreamWriter(new FileOutputStream(file))) {
+                try (Writer out = Files.newBufferedWriter(file.toPath())) {
                     generateClassHtml(out, pkg, cls);
                 }
             }
@@ -119,28 +123,33 @@ public class JCLComparisonBuilder {
     }
 
     private List<JCLPackage> buildModel() throws IOException {
-        var packageMap = new HashMap<String, JCLPackage>();
-        var resourceProvider = new ClasspathResourceProvider(classLoader);
-        var classSource = new ClasspathClassHolderSource(resourceProvider, new ReferenceCache(), classLoader);
-        visitor = new JCLComparisonVisitor(classSource, packageMap);
-        for (var moduleName : List.of("java.base", "java.logging")) {
-            try {
-                var fs = FileSystems.getFileSystem(URI.create("jrt:/"));
-                var p = fs.getPath("modules/" + moduleName + "/java");
-                Files.walkFileTree(p, new SimpleFileVisitor<>() {
-                    @Override
-                    public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) throws IOException {
-                        if (validateName(file.getFileName().toString())) {
-                            try (InputStream input = Files.newInputStream(file)) {
-                                compareClass(input);
-                            }
+        Map<String, JCLPackage> packageMap = new HashMap<>();
+        // The host JDK supplies the reference API. Only MokaVM substitutions count as implementations.
+        ClasspathResourceProvider library = new ClasspathResourceProvider(classLoader) {
+            @Override
+            public Iterator<Resource> getResources(String name) {
+                return name.startsWith("java/") ? Collections.emptyIterator() : super.getResources(name);
+            }
+        };
+        ClasspathClassHolderSource source = new ClasspathClassHolderSource(
+                library, new ReferenceCache(), classLoader);
+        JCLComparisonVisitor visitor = new JCLComparisonVisitor(source, packageMap);
+        Path modules = FileSystems.getFileSystem(URI.create("jrt:/")).getPath("/modules");
+        for (ModuleReference module : ModuleFinder.ofSystem().findAll()) {
+            Path root = modules.resolve(module.descriptor().name());
+            for (ModuleDescriptor.Exports export : module.descriptor().exports()) {
+                if (export.isQualified() || !export.source().startsWith("java.")) {
+                    continue;
+                }
+                Path directory = root.resolve(export.source().replace('.', '/'));
+                try (DirectoryStream<Path> classes = Files.newDirectoryStream(directory, "*.class")) {
+                    for (Path file : classes) {
+                        try (InputStream input = Files.newInputStream(file)) {
+                            new ClassReader(input).accept(visitor, ClassReader.SKIP_CODE
+                                    | ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
                         }
-                        return FileVisitResult.CONTINUE;
                     }
-                });
-                System.out.println();
-            } catch (FileSystemNotFoundException ex) {
-                System.out.println("Could not read my modules (perhaps not Java 9?).");
+                }
             }
         }
 
@@ -152,11 +161,11 @@ public class JCLComparisonBuilder {
             }
         }
 
-        for (String packageName : packageMap.keySet().toArray(new String[0])) {
-            JCLPackage pkg = packageMap.get(packageName);
-            if (pkg.classes.stream().allMatch(cls -> cls.status == JCLStatus.MISSING)) {
-                packageMap.remove(packageName);
-            } else if (pkg.classes.stream().anyMatch(cls -> cls.status == JCLStatus.MISSING)) {
+        packageMap.values().removeIf((JCLPackage pkg) -> pkg.classes.isEmpty());
+        for (JCLPackage pkg : packageMap.values()) {
+            if (pkg.classes.stream().allMatch((JCLClass cls) -> cls.status == JCLStatus.MISSING)) {
+                pkg.status = JCLStatus.MISSING;
+            } else if (pkg.classes.stream().anyMatch((JCLClass cls) -> cls.status != JCLStatus.FOUND)) {
                 pkg.status = JCLStatus.PARTIAL;
             }
         }
@@ -164,16 +173,20 @@ public class JCLComparisonBuilder {
         return new ArrayList<>(packageMap.values());
     }
 
-    private boolean removeInnerPrivateClasses(Map<String, JCLPackage> packageMap, JCLPackage pkg, String className) {
-        JCLClass cls = pkg.classes.stream().filter(c -> c.name.equals(className)).findFirst().orElse(null);
+    private boolean removeInnerPrivateClasses(Map<String, JCLPackage> packageMap, JCLPackage pkg,
+            String className) {
+        JCLClass cls = pkg.classes.stream().filter((JCLClass c) -> c.name.equals(className))
+                .findFirst().orElse(null);
         if (cls == null) {
             return true;
         }
 
         if (cls.outer != null) {
-            String packageName = cls.outer.substring(0, cls.outer.lastIndexOf('.'));
+            int dot = cls.outer.lastIndexOf('.');
+            String packageName = cls.outer.substring(0, dot);
             JCLPackage outerPackage = packageMap.get(packageName);
-            if (outerPackage == null || removeInnerPrivateClasses(packageMap, outerPackage, cls.outer)) {
+            String outerName = cls.outer.substring(dot + 1);
+            if (outerPackage == null || removeInnerPrivateClasses(packageMap, outerPackage, outerName)) {
                 pkg.classes.remove(cls);
                 return true;
             }
@@ -183,101 +196,91 @@ public class JCLComparisonBuilder {
     }
 
     private void processModel(List<JCLPackage> packages) {
-        packages.sort(Comparator.comparing(o -> o.name));
+        classNames.clear();
+        packages.sort(Comparator.comparing((JCLPackage pkg) -> pkg.name));
         for (JCLPackage pkg : packages) {
-            pkg.classes.sort(Comparator.comparing(o -> o.name));
+            pkg.classes.sort(Comparator.comparing((JCLClass cls) -> cls.name));
+            for (JCLClass cls : pkg.classes) {
+                classNames.add(pkg.name + "." + cls.name);
+            }
         }
-    }
-
-    private boolean validateName(String name) {
-        return name.endsWith(CLASS_SUFFIX);
-    }
-
-    private void compareClass(InputStream input) throws IOException {
-        var buffer = input.readAllBytes();
-        var reader = new ClassReader(buffer);
-        reader.accept(visitor, 0);
     }
 
     private void copyResource(String name) throws IOException {
         String simpleName = name.substring(name.lastIndexOf('/') + 1);
-        try (var input = classLoader.getResourceAsStream(name);
-                var output = new FileOutputStream(new File(outputDirectory, simpleName))) {
+        try (InputStream input = classLoader.getResourceAsStream(name);
+                FileOutputStream output = new FileOutputStream(new File(outputDirectory, simpleName))) {
             input.transferTo(output);
         }
     }
 
     private void generateHtml(Writer out, List<JCLPackage> packages) throws IOException {
-        var template = readResourceString("html/jcl.html");
-        int placeholderIndex = template.indexOf(TEMPLATE_PLACEHOLDER);
-        String header = template.substring(0, placeholderIndex);
-        String footer = template.substring(placeholderIndex + TEMPLATE_PLACEHOLDER.length());
-        out.write(header);
+        int complete = 0;
+        int partial = 0;
         for (JCLPackage pkg : packages) {
-            int totalClasses = pkg.classes.size();
-            int fullClasses = 0;
-            int partialClasses = 0;
             for (JCLClass cls : pkg.classes) {
-                switch (cls.status) {
-                    case FOUND:
-                        fullClasses++;
-                        partialClasses++;
-                        break;
-                    case PARTIAL:
-                        partialClasses++;
-                        break;
-                    default:
-                        break;
+                if (cls.status == JCLStatus.FOUND) {
+                    complete++;
+                } else if (cls.status == JCLStatus.PARTIAL) {
+                    partial++;
                 }
             }
-            writeRow(out, "package", "packages/" + pkg.name + ".html", pkg.status, escape(pkg.name),
-                    totalClasses > 0 ? fullClasses * 100 / totalClasses : null,
-                    totalClasses > 0 ? partialClasses * 100 / totalClasses : null);
         }
-        out.write(footer);
+        String template = readResourceString("html/jcl.html")
+                .replace("${JDK}", Integer.toString(Runtime.version().feature()))
+                .replace("${TOTAL}", Integer.toString(classNames.size()))
+                .replace("${COMPLETE}", Integer.toString(complete))
+                .replace("${PARTIAL}", Integer.toString(partial))
+                .replace("${MISSING}", Integer.toString(classNames.size() - complete - partial));
+        int placeholder = template.indexOf(TEMPLATE_PLACEHOLDER);
+        out.write(template.substring(0, placeholder));
+        for (JCLPackage pkg : packages) {
+            writePackageRow(out, pkg, "packages/" + pkg.name + ".html");
+        }
+        out.write("</tbody>\n<tbody id=\"classes\" hidden>\n");
+        for (JCLPackage pkg : packages) {
+            for (JCLClass cls : pkg.classes) {
+                writeClassRow(out, pkg, cls, true);
+            }
+        }
+        out.write(template.substring(placeholder + TEMPLATE_PLACEHOLDER.length()));
+    }
+
+    private void writePackageRow(Writer out, JCLPackage pkg, String link) throws IOException {
+        int present = 0;
+        int complete = 0;
+        for (JCLClass cls : pkg.classes) {
+            if (cls.status != JCLStatus.MISSING) {
+                present++;
+            }
+            if (cls.status == JCLStatus.FOUND) {
+                complete++;
+            }
+        }
+        String coverage = present + "/" + pkg.classes.size() + " classes · " + complete + " complete";
+        writeRow(out, "package", link, pkg.status, escape(pkg.name), coverage);
     }
 
     private void generatePackageHtml(Writer out, JCLPackage pkg) throws IOException {
-        var template = readResourceString("html/jcl-class.html");
-        template = template.replace("${CLASSNAME}", pkg.name);
-        int placeholderIndex = template.indexOf(TEMPLATE_PLACEHOLDER);
-        String header = template.substring(0, placeholderIndex);
-        String footer = template.substring(placeholderIndex + TEMPLATE_PLACEHOLDER.length());
-        out.write(header);
-        int totalClasses = pkg.classes.size();
-        int fullClasses = 0;
-        int partialClasses = 0;
+        String template = readResourceString("html/jcl-class.html").replace("${CLASSNAME}", pkg.name);
+        int placeholder = template.indexOf(TEMPLATE_PLACEHOLDER);
+        out.write(template.substring(0, placeholder));
+        writePackageRow(out, pkg, null);
         for (JCLClass cls : pkg.classes) {
-            switch (cls.status) {
-                case FOUND:
-                    fullClasses++;
-                    partialClasses++;
-                    break;
-                case PARTIAL:
-                    partialClasses++;
-                    break;
-                default:
-                    break;
-            }
+            writeClassRow(out, pkg, cls, false);
         }
-        writeRow(out, "package", null, pkg.status, escape(pkg.name),
-                totalClasses > 0 ? fullClasses * 100 / totalClasses : null,
-                totalClasses > 0 ? partialClasses * 100 / totalClasses : null);
-        for (JCLClass cls : pkg.classes) {
-            writeClassRow(out, pkg, cls);
-        }
-        out.write(footer);
+        out.write(template.substring(placeholder + TEMPLATE_PLACEHOLDER.length()));
     }
 
     private void generateClassHtml(Writer out, JCLPackage pkg, JCLClass cls) throws IOException {
-        var template = readResourceString("html/jcl-class.html");
+        String template = readResourceString("html/jcl-class.html");
         template = template.replace("${CLASSNAME}", pkg.name + "." + cls.name);
         int placeholderIndex = template.indexOf(TEMPLATE_PLACEHOLDER);
         String header = template.substring(0, placeholderIndex);
         String footer = template.substring(placeholderIndex + TEMPLATE_PLACEHOLDER.length());
         out.write(header);
-        writeRow(out, "package", null, pkg.status, escape(pkg.name), null, null);
-        writeClassRow(out, pkg, cls);
+        writePackageRow(out, pkg, "../packages/" + pkg.name + ".html");
+        writeClassRow(out, pkg, cls, false);
         for (JCLItem item : cls.items) {
             String type;
             String name = item.name;
@@ -318,13 +321,13 @@ public class JCLComparisonBuilder {
             if (item.visibility == JCLVisibility.PROTECTED) {
                 type = "protected " + type;
             }
-            writeRow(out, type, null, item.status, name, null, null);
+            writeRow(out, type, null, item.status, name, null);
         }
         out.write(footer);
     }
 
     private String readResourceString(String name) throws IOException {
-        try (var input = classLoader.getResourceAsStream(name)) {
+        try (InputStream input = classLoader.getResourceAsStream(name)) {
             return new String(input.readAllBytes(), StandardCharsets.UTF_8);
         }
     }
@@ -359,6 +362,9 @@ public class JCLComparisonBuilder {
             case Type.OBJECT: {
                 String simpleName = type.getClassName();
                 simpleName = simpleName.substring(simpleName.lastIndexOf('.') + 1);
+                if (!classNames.contains(type.getClassName())) {
+                    return escape(simpleName);
+                }
                 return "<a href=\"" + type.getClassName() + ".html\">" + simpleName + "</a>";
             }
             default:
@@ -366,7 +372,7 @@ public class JCLComparisonBuilder {
         }
     }
 
-    private void writeClassRow(Writer out, JCLPackage pkg, JCLClass cls) throws IOException {
+    private void writeClassRow(Writer out, JCLPackage pkg, JCLClass cls, boolean index) throws IOException {
         int implemented = 0;
         for (JCLItem item : cls.items) {
             if (item.status != JCLStatus.MISSING) {
@@ -388,28 +394,24 @@ public class JCLComparisonBuilder {
                 type = "class";
                 break;
         }
-        writeRow(out, type + " type", "../classes/" + pkg.name + "." + cls.name + ".html", cls.status,
-                escape(cls.name), !cls.items.isEmpty() ? implemented * 100 / cls.items.size() : null, null);
+        String qualifiedName = pkg.name + "." + cls.name;
+        String link = (index ? "classes/" : "../classes/") + qualifiedName + ".html";
+        String coverage = cls.items.isEmpty() ? "—" : implemented + "/" + cls.items.size()
+                + " members · " + (implemented * 100 / cls.items.size()) + "%";
+        writeRow(out, type + " type", link, cls.status, escape(index ? qualifiedName : cls.name), coverage);
     }
 
-    private void writeRow(Writer out, String type, String link, JCLStatus status, String name, Integer percent,
-            Integer partialPercent) throws IOException {
-        out.write("<tr class=\"");
-        switch (status) {
-            case FOUND:
-                out.write("full");
-                break;
-            case MISSING:
-                out.write("missing");
-                break;
-            case PARTIAL:
-                out.write("partial");
-                break;
+    private void writeRow(Writer out, String type, String link, JCLStatus status, String name,
+            String coverage) throws IOException {
+        String label;
+        if (status == JCLStatus.MISSING) {
+            label = "Missing";
+        } else if (status == JCLStatus.PARTIAL) {
+            label = coverage == null ? "Inherited" : "Partial";
+        } else {
+            label = coverage == null ? "Present" : "Complete";
         }
-        out.write("\">\n");
-        out.write("<td><div class=\"");
-        out.write(type);
-        out.write("\">");
+        out.write("<tr class=\"" + label + "\"><td><div class=\"" + type + "\">");
         if (link != null) {
             out.write("<a href=\"" + link + "\">");
         }
@@ -417,10 +419,8 @@ public class JCLComparisonBuilder {
         if (link != null) {
             out.write("</a>");
         }
-        out.write("</div></td>\n");
-        out.write("<td class=\"percent\">" + (partialPercent != null ? partialPercent.toString() : "") + "</td>");
-        out.write("<td class=\"percent\">" + (percent != null ? percent.toString() : "") + "</td>");
-        out.write("</tr>\n");
+        out.write("</div></td><td><span>" + label + "</span></td>");
+        out.write("<td>" + (coverage != null ? coverage : "") + "</td></tr>\n");
     }
 
     private String escape(String string) {
