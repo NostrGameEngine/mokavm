@@ -15,15 +15,11 @@
  */
 package org.teavm.classlib.java.util.concurrent;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.teavm.junit.AsyncEnabled;
 import org.teavm.junit.TeaVMTest;
@@ -34,18 +30,18 @@ public class LinkedBlockingQueueTest {
     public void fifoAndCapacity() {
         LinkedBlockingQueue<Integer> queue = new LinkedBlockingQueue<>(List.of(1, 2, 3));
         List<Integer> values = new ArrayList<>();
-        assertEquals(2, queue.drainTo(values, 2));
-        assertEquals(List.of(1, 2), values);
-        assertEquals(3, queue.remove().intValue());
-        assertEquals(Integer.MAX_VALUE, queue.remainingCapacity());
+        Assertions.assertEquals(2, queue.drainTo(values, 2));
+        Assertions.assertEquals(List.of(1, 2), values);
+        Assertions.assertEquals(3, queue.remove().intValue());
+        Assertions.assertEquals(Integer.MAX_VALUE, queue.remainingCapacity());
     }
 
     @Test
     @AsyncEnabled
     public void boundedQueueWakesProducer() throws InterruptedException {
         LinkedBlockingQueue<String> queue = new LinkedBlockingQueue<>(1);
-        assertTrue(queue.offer("first"));
-        assertFalse(queue.offer("timeout", 5, TimeUnit.MILLISECONDS));
+        Assertions.assertTrue(queue.offer("first"));
+        Assertions.assertFalse(queue.offer("timeout", 5, TimeUnit.MILLISECONDS));
         new Thread(() -> {
             try {
                 queue.put("second");
@@ -54,8 +50,8 @@ public class LinkedBlockingQueueTest {
             }
         }).start();
         Thread.sleep(10);
-        assertEquals("first", queue.take());
-        assertEquals("second", queue.poll(2, TimeUnit.SECONDS));
-        assertNull(queue.poll(5, TimeUnit.MILLISECONDS));
+        Assertions.assertEquals("first", queue.take());
+        Assertions.assertEquals("second", queue.poll(2, TimeUnit.SECONDS));
+        Assertions.assertNull(queue.poll(5, TimeUnit.MILLISECONDS));
     }
 }

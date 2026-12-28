@@ -15,11 +15,9 @@
  */
 package org.teavm.classlib.java.util.prefs;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-
 import java.util.prefs.BackingStoreException;
 import java.util.prefs.Preferences;
+import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.teavm.junit.TeaVMTest;
 
@@ -36,15 +34,15 @@ public class PreferencesTest {
             settings.put("name", "Venezia = città");
             root.flush();
             settings.sync();
-            assertEquals(4, settings.keys().length);
-            assertTrue(settings.getBoolean("audio", false));
-            assertEquals(4, settings.getInt("samples", 1));
-            assertEquals(0.25f, settings.getFloat("gain", 0f));
-            assertEquals("Venezia = città", settings.get("name", null));
-            assertEquals(5, settings.getInt("name", 5));
+            Assertions.assertEquals(4, settings.keys().length);
+            Assertions.assertTrue(settings.getBoolean("audio", false));
+            Assertions.assertEquals(4, settings.getInt("samples", 1));
+            Assertions.assertEquals(0.25f, settings.getFloat("gain", 0f));
+            Assertions.assertEquals("Venezia = città", settings.get("name", null));
+            Assertions.assertEquals(5, settings.getInt("name", 5));
             settings.clear();
             settings.sync();
-            assertEquals(0, settings.keys().length);
+            Assertions.assertEquals(0, settings.keys().length);
         } finally {
             root.removeNode();
         }
