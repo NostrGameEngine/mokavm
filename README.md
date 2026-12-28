@@ -1,7 +1,8 @@
 # MokaVM
 
-MokaVM is the Java bytecode compiler used by [Nostr Game Engine](https://github.com/NostrGameEngine)
-to build browser games for JavaScript and WebAssembly GC. It is a fork of [TeaVM](https://teavm.org/).
+MokaVM is the Java bytecode compiler used by [Nostr Game Engine](https://ngengine.org) and [jMonkeyEngine](https://jmonkeyengine.org)
+to compile games to WebAssembly GC. 
+It is a fork of [TeaVM](https://teavm.org/).
 
 [![Build](https://github.com/NostrGameEngine/mokavm/actions/workflows/ci.yml/badge.svg)](https://github.com/NostrGameEngine/mokavm/actions/workflows/ci.yml)
 [![Maven Central](https://img.shields.io/maven-central/v/org.ngengine/mokavm-gradle-plugin)](https://central.sonatype.com/artifact/org.ngengine/mokavm-gradle-plugin)
