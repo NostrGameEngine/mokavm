@@ -1,0 +1,59 @@
+name: JCL coverage
+
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: jcl-coverage-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  report:
+    if: github.repository == 'NostrGameEngine/mokavm' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@v6
+      - name: Compare MokaVM with the JDK
+        run: ./gradlew :tools:classlib-comparison-gen:generateComparison
+      - name: Verify the report and prepare the Pages entry point
+        working-directory: tools/classlib-comparison-gen/build/jcl-support
+        run: |
+          test -s jcl.css
+          test -s packages/java.util.prefs.html
+          test -s 'classes/java.util.Map$Entry.html'
+          grep -q '<tr class="Present">.*nextFloat() : float' classes/java.util.Scanner.html
+          # A fallback to the host JDK would make every class appear available.
+          grep -q '<tr class="Missing">.*href="classes/' jcl.html
+          commit="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/commit/$GITHUB_SHA"
+          sed "s|<!-- revision -->|<a href=\"$commit\">${GITHUB_SHA:0:9}</a>|" jcl.html > index.html
+          cp index.html jcl.html
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: tools/classlib-comparison-gen/build/jcl-support
+
+  deploy:
+    needs: report
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5

@@ -6,6 +6,10 @@ to build browser games for JavaScript and WebAssembly GC. It is a fork of [TeaVM
 [![Build](https://github.com/NostrGameEngine/mokavm/actions/workflows/ci.yml/badge.svg)](https://github.com/NostrGameEngine/mokavm/actions/workflows/ci.yml)
 [![Maven Central](https://img.shields.io/maven-central/v/org.ngengine/mokavm-gradle-plugin)](https://central.sonatype.com/artifact/org.ngengine/mokavm-gradle-plugin)
 
+The [Java Class Library coverage report](https://ngengine.org/mokavm/) compares MokaVM on
+`master` with the exported `java.*` packages of JDK 25. Search for a class to see which
+public and protected signatures are present. The report updates on each push to `master`.
+
 ## Using MokaVM
 
 Use the `org.ngengine.mokavm` Gradle application plugin (or `org.ngengine.mokavm.library`
