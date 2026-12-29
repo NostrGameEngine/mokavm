@@ -17,7 +17,6 @@
 package org.teavm.classlib.java.util.concurrent;
 
 import java.util.Arrays;
-import java.util.ConcurrentModificationException;
 import java.util.Objects;
 import java.util.function.BiConsumer;
 import java.util.function.BiFunction;
@@ -32,7 +31,6 @@ import org.teavm.classlib.java.util.TAbstractCollection;
 import org.teavm.classlib.java.util.TAbstractMap;
 import org.teavm.classlib.java.util.TAbstractSet;
 import org.teavm.classlib.java.util.TCollection;
-import org.teavm.classlib.java.util.TConcurrentModificationException;
 import org.teavm.classlib.java.util.TIterator;
 import org.teavm.classlib.java.util.TMap;
 import org.teavm.classlib.java.util.TNoSuchElementException;
@@ -43,7 +41,8 @@ public class TConcurrentHashMap<K, V> extends TAbstractMap<K, V>
         implements TConcurrentMap<K, V>, TCloneable, TSerializable {
     private transient int elementCount;
     private transient HashEntry<K, V>[] elementData;
-    private transient int modCount;
+    // Keep traversal independent of bucket links, which are rewritten on resize.
+    private transient HashEntry<K, V> firstEntry;
     private static final int DEFAULT_SIZE = 16;
     private final float loadFactor;
     private int threshold;
@@ -53,6 +52,8 @@ public class TConcurrentHashMap<K, V> extends TAbstractMap<K, V>
     static class HashEntry<K, V> extends TMapEntry<K, V> {
         final int origKeyHash;
         HashEntry<K, V> next;
+        HashEntry<K, V> before;
+        HashEntry<K, V> after;
         boolean removed;
 
         HashEntry(K theKey, int hash) {
@@ -71,77 +72,58 @@ public class TConcurrentHashMap<K, V> extends TAbstractMap<K, V>
         }
     }
 
-    private static class AbstractMapIterator<K, V>  {
-        private int position;
-        int expectedModCount;
-        HashEntry<K, V> futureEntry;
-        HashEntry<K, V> currentEntry;
-        HashEntry<K, V> prevEntry;
-
+    private static class AbstractMapIterator<K, V> {
         final TConcurrentHashMap<K, V> associatedMap;
+        private HashEntry<K, V> futureEntry;
+        HashEntry<K, V> currentEntry;
 
-        AbstractMapIterator(TConcurrentHashMap<K, V> hm) {
-            associatedMap = hm;
-            expectedModCount = hm.modCount;
-            futureEntry = null;
+        AbstractMapIterator(TConcurrentHashMap<K, V> map) {
+            associatedMap = map;
+            futureEntry = map.firstEntry;
         }
 
         public boolean hasNext() {
-            if (futureEntry != null) {
-                return true;
-            }
-            while (position < associatedMap.elementData.length) {
-                if (associatedMap.elementData[position] == null) {
-                    position++;
-                } else {
-                    return true;
-                }
-            }
-            return false;
-        }
-
-        final void checkConcurrentMod() throws ConcurrentModificationException {
-            if (expectedModCount != associatedMap.modCount) {
-                throw new TConcurrentModificationException();
-            }
+            return futureEntry != null;
         }
 
         final void makeNext() {
-            checkConcurrentMod();
-            if (!hasNext()) {
+            if (futureEntry == null) {
                 throw new TNoSuchElementException();
             }
-            if (futureEntry == null) {
-                currentEntry = associatedMap.elementData[position++];
-                futureEntry = currentEntry.next;
-                prevEntry = null;
-            } else {
-                if (currentEntry != null) {
-                    prevEntry = currentEntry;
-                }
-                currentEntry = futureEntry;
-                futureEntry = futureEntry.next;
-            }
+            currentEntry = futureEntry;
+            do {
+                futureEntry = futureEntry.after;
+            } while (futureEntry != null && futureEntry.removed);
         }
 
         public final void remove() {
-            checkConcurrentMod();
             if (currentEntry == null) {
                 throw new TIllegalStateException();
             }
-            if (prevEntry == null) {
-                int index = currentEntry.origKeyHash & (associatedMap.elementData.length - 1);
-                associatedMap.elementData[index] = associatedMap.elementData[index].next;
-            } else {
-                prevEntry.next = currentEntry.next;
-            }
+            HashEntry<K, V> entry = currentEntry;
             currentEntry = null;
-            expectedModCount++;
-            associatedMap.modCount++;
-            associatedMap.elementCount--;
+            if (!entry.removed) {
+                associatedMap.removeEntry(entry);
+            }
         }
     }
 
+
+    // Iteration exposes the observed value, not a bucket node that a later put can overwrite.
+    private static final class WriteThroughEntry<K, V> extends TMapEntry<K, V> {
+        private final TConcurrentHashMap<K, V> map;
+
+        WriteThroughEntry(HashEntry<K, V> entry, TConcurrentHashMap<K, V> map) {
+            super(entry.key, entry.value);
+            this.map = map;
+        }
+
+        @Override
+        public V setValue(V value) {
+            map.put(key, Objects.requireNonNull(value));
+            return super.setValue(value);
+        }
+    }
 
     private static class EntryIterator<K, V> extends AbstractMapIterator<K, V>
             implements TIterator<Entry<K, V>> {
@@ -152,7 +134,7 @@ public class TConcurrentHashMap<K, V> extends TAbstractMap<K, V>
         @Override
         public Entry<K, V> next() {
             makeNext();
-            return currentEntry;
+            return new WriteThroughEntry<>(currentEntry, associatedMap);
         }
     }
 
@@ -282,9 +264,13 @@ public class TConcurrentHashMap<K, V> extends TAbstractMap<K, V>
     @Override
     public void clear() {
         if (elementCount > 0) {
+            for (HashEntry<K, V> entry = firstEntry; entry != null; entry = entry.after) {
+                entry.removed = true;
+                entry.before = null;
+            }
+            firstEntry = null;
             elementCount = 0;
             Arrays.fill(elementData, null);
-            modCount++;
         }
     }
 
@@ -294,6 +280,9 @@ public class TConcurrentHashMap<K, V> extends TAbstractMap<K, V>
         try {
             var map = (TConcurrentHashMap<K, V>) super.clone();
             map.elementCount = 0;
+            map.firstEntry = null;
+            map.cachedKeySet = null;
+            map.cachedValues = null;
             map.elementData = newElementArray(elementData.length);
             map.putAll(this);
 
@@ -412,13 +401,9 @@ public class TConcurrentHashMap<K, V> extends TAbstractMap<K, V>
     @Override
     public void forEach(BiConsumer<? super K, ? super V> action) {
         Objects.requireNonNull(action);
-        var table = elementData;
-        for (var entry : table) {
-            while (entry != null) {
-                if (!entry.removed) {
-                    action.accept(entry.getKey(), entry.getValue());
-                }
-                entry = entry.next;
+        for (HashEntry<K, V> entry = firstEntry; entry != null; entry = entry.after) {
+            if (!entry.removed) {
+                action.accept(entry.getKey(), entry.getValue());
             }
         }
     }
@@ -440,15 +425,10 @@ public class TConcurrentHashMap<K, V> extends TAbstractMap<K, V>
     @Override
     public void replaceAll(BiFunction<? super K, ? super V, ? extends V> function) {
         Objects.requireNonNull(function);
-        var table = elementData;
-        for (var entry : table) {
-            while (entry != null) {
-                if (!entry.removed) {
-                    var newValue = function.apply(entry.getKey(), entry.getValue());
-                    Objects.requireNonNull(newValue);
-                    entry.setValue(newValue);
-                }
-                entry = entry.next;
+        for (HashEntry<K, V> entry = firstEntry; entry != null; entry = entry.after) {
+            if (!entry.removed) {
+                V value = function.apply(entry.getKey(), entry.getValue());
+                entry.setValue(Objects.requireNonNull(value));
             }
         }
     }
@@ -693,7 +673,6 @@ public class TConcurrentHashMap<K, V> extends TAbstractMap<K, V>
 
     private HashEntry<K, V> placeHashedEntry(K key, int index, int hash) {
         var entry = createHashedEntry(key, index, hash);
-        modCount++;
         if (++elementCount > threshold) {
             rehash();
         }
@@ -704,6 +683,11 @@ public class TConcurrentHashMap<K, V> extends TAbstractMap<K, V>
         var entry = new HashEntry<K, V>(key, hash);
         entry.next = elementData[index];
         elementData[index] = entry;
+        entry.after = firstEntry;
+        if (firstEntry != null) {
+            firstEntry.before = entry;
+        }
+        firstEntry = entry;
         return entry;
     }
 
@@ -769,7 +753,16 @@ public class TConcurrentHashMap<K, V> extends TAbstractMap<K, V>
             }
             m.next = entry.next;
         }
-        modCount++;
+        if (entry.before == null) {
+            firstEntry = entry.after;
+        } else {
+            entry.before.after = entry.after;
+        }
+        if (entry.after != null) {
+            entry.after.before = entry.before;
+        }
+        // An iterator may already have prefetched this node and still needs its successor.
+        entry.before = null;
         elementCount--;
         entry.removed = true;
     }

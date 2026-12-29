@@ -22,7 +22,10 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.Iterator;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BiFunction;
 import java.util.function.Function;
@@ -148,6 +151,73 @@ public class ConcurrentHashMapTest {
         assertEquals(1, map.size());
         assertNull(map.get("q"));
         assertEquals(Integer.valueOf(43), map.get("w"));
+    }
+
+    @Test
+    public void cleanupCanRemoveMappingsWhileVisitingEachView() {
+        Map<Integer, Integer> map = new ConcurrentHashMap<>();
+        for (int i = 0; i < 10; ++i) {
+            map.put(i * 64, i);
+        }
+        for (Integer key : map.keySet()) {
+            assertTrue(map.remove(key, key / 64));
+        }
+        assertTrue(map.isEmpty());
+
+        map.put(1, 1);
+        map.put(2, 2);
+        map.put(3, 3);
+        for (Integer value : map.values()) {
+            map.remove(value);
+        }
+        assertTrue(map.isEmpty());
+
+        map.put(1, 1);
+        map.put(2, 2);
+        for (Map.Entry<Integer, Integer> entry : map.entrySet()) {
+            assertTrue(map.remove(entry.getKey(), entry.getValue()));
+        }
+        assertTrue(map.isEmpty());
+    }
+
+    @Test
+    public void observedEntryDoesNotRemoveReplacementAndWritesThrough() {
+        Map<String, Integer> map = new ConcurrentHashMap<>();
+        map.put("channel", 1);
+        Map.Entry<String, Integer> entry = map.entrySet().iterator().next();
+        map.put("channel", 2);
+        assertFalse(map.remove(entry.getKey(), entry.getValue()));
+        assertEquals(Integer.valueOf(2), map.get("channel"));
+        assertEquals(Integer.valueOf(1), entry.setValue(3));
+        assertEquals(Integer.valueOf(3), entry.getValue());
+        assertEquals(Integer.valueOf(3), map.get("channel"));
+    }
+
+    @Test
+    public void iteratorSurvivesGrowthAndExternalRemoval() {
+        Map<Integer, Integer> map = new ConcurrentHashMap<>();
+        for (int i = 0; i < 10; ++i) {
+            map.put(i * 64, i);
+        }
+        Set<Integer> original = new HashSet<>(map.keySet());
+        Iterator<Integer> keys = map.keySet().iterator();
+        Integer first = keys.next();
+        original.remove(first);
+        map.remove(first);
+        for (int i = 1; i < 1024; i += 2) {
+            map.put(i, i);
+        }
+        keys.remove();
+        Set<Integer> visited = new HashSet<>();
+        while (keys.hasNext()) {
+            Integer key = keys.next();
+            assertTrue(visited.add(key));
+            if (original.contains(key)) {
+                keys.remove();
+            }
+        }
+        assertTrue(visited.containsAll(original));
+        assertEquals(512, map.size());
     }
 
     @Test
