@@ -50,6 +50,11 @@ class TByteBufferJsImpl extends TByteBuffer implements TArrayBufferViewProvider 
     }
 
     @Override
+    int alignmentBase() {
+        return data.getByteOffset();
+    }
+
+    @Override
     int arrayOffsetImpl() {
         if (array == null) {
             throw new UnsupportedOperationException();

@@ -109,6 +109,30 @@ public abstract class TByteBuffer extends TBuffer implements TComparable<TByteBu
         return wrap(array, 0, array.length);
     }
 
+    public final int alignmentOffset(int index, int unitSize) {
+        if (index < 0 || unitSize <= 0 || (unitSize & (unitSize - 1)) != 0) {
+            throw new IllegalArgumentException();
+        }
+        if (!isDirect() && unitSize > Long.BYTES) {
+            throw new UnsupportedOperationException();
+        }
+        return (alignmentBase() + index) & (unitSize - 1);
+    }
+
+    int alignmentBase() {
+        return arrayOffsetImpl();
+    }
+
+    public final TByteBuffer alignedSlice(int unitSize) {
+        int padding = -alignmentOffset(position, unitSize) & (unitSize - 1);
+        int end = limit - alignmentOffset(limit, unitSize);
+        TByteBuffer window = slice();
+        if (padding > end - position) {
+            return window.limit(0).slice();
+        }
+        return window.position(padding).limit(end - position).slice();
+    }
+
     public abstract TByteBuffer slice();
 
     public abstract TByteBuffer duplicate();

@@ -81,6 +81,11 @@ class TByteBufferNative extends TByteBuffer implements TArrayBufferViewProvider,
     }
 
     @Override
+    int alignmentBase() {
+        return address.toInt();
+    }
+
+    @Override
     int arrayOffsetImpl() {
         if (array == null) {
             throw new UnsupportedOperationException();

@@ -15,6 +15,8 @@
  */
 package org.teavm.classlib.impl.reflection;
 
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.VarHandle;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Map;
@@ -28,6 +30,7 @@ import org.teavm.model.ClassHierarchy;
 import org.teavm.model.ClassHolder;
 import org.teavm.model.ClassHolderTransformer;
 import org.teavm.model.ClassHolderTransformerContext;
+import org.teavm.model.ClassReader;
 import org.teavm.model.ElementModifier;
 import org.teavm.model.FieldHolder;
 import org.teavm.model.FieldReader;
@@ -52,6 +55,11 @@ import org.teavm.model.util.ProgramUtils;
 
 public class ReflectionTransformer implements ClassHolderTransformer {
     private static final MethodReference getNameMethod = new MethodReference(Class.class, "getName", String.class);
+    private static final MethodReference LOOKUP = new MethodReference(MethodHandles.class, "lookup",
+            MethodHandles.Lookup.class);
+    private static final MethodReference FIND_VAR_HANDLE = new MethodReference(MethodHandles.Lookup.class,
+            "findVarHandle", Class.class, String.class, Class.class, VarHandle.class);
+    private static final FieldReference INT_TYPE = new FieldReference("java.lang.Integer", "TYPE");
     private static final MethodReference forNameMethod = new MethodReference(Class.class, "forName", String.class,
             boolean.class, ClassLoader.class, Class.class);
     private static final MethodReference forNameShortMethod = new MethodReference(Class.class, "forName",
@@ -78,12 +86,13 @@ public class ReflectionTransformer implements ClassHolderTransformer {
         for (MethodHolder method : cls.getMethods()) {
             Program program = method.getProgram();
             if (program != null) {
-                transformProgram(program, method.parameterCount(), context);
+                transformProgram(program, method.parameterCount(), cls.getName(), context);
             }
         }
     }
 
-    private void transformProgram(Program program, int paramCount, ClassHolderTransformerContext context) {
+    private void transformProgram(Program program, int paramCount, String caller,
+            ClassHolderTransformerContext context) {
         for (BasicBlock block : program.getBasicBlocks()) {
             for (Instruction instruction : block) {
                 if (!(instruction instanceof InvokeInstruction)) {
@@ -94,6 +103,10 @@ public class ReflectionTransformer implements ClassHolderTransformer {
                 var method = invoke.getMethod();
                 if (method.equals(forNameMethod) || method.equals(forNameShortMethod)) {
                     transformForName(program, invoke, context);
+                } else if (method.equals(FIND_VAR_HANDLE)) {
+                    transformVarHandle(program, invoke, caller, context);
+                } else if (method.getClassName().equals(VarHandle.class.getName())) {
+                    specializeVarHandleCall(invoke);
                 } else if (method.equals(newRefUpdaterMethod)) {
                     transformRefUpdater(program, invoke, context);
                 } else if (method.equals(newIntUpdaterMethod)) {
@@ -141,6 +154,11 @@ public class ReflectionTransformer implements ClassHolderTransformer {
                 } else if (instruction instanceof ClassConstantInstruction) {
                     var classConstant = (ClassConstantInstruction) instruction;
                     classConstants[classConstant.getReceiver().getIndex()] = classConstant.getConstant();
+                } else if (instruction instanceof GetFieldInstruction) {
+                    GetFieldInstruction read = (GetFieldInstruction) instruction;
+                    if (INT_TYPE.equals(read.getField())) {
+                        classConstants[read.getReceiver().getIndex()] = ValueType.INTEGER;
+                    }
                 } else if (instruction instanceof AssignInstruction) {
                     AssignInstruction assign = (AssignInstruction) instruction;
                     varSet.union(assign.getAssignee().getIndex(), assign.getReceiver().getIndex());
@@ -316,6 +334,63 @@ public class ReflectionTransformer implements ClassHolderTransformer {
         return method;
     }
 
+    private void transformVarHandle(Program program, InvokeInstruction invoke, String caller,
+            ClassHolderTransformerContext context) {
+        prepare(program);
+        ValueType target = classConstantsByClasses[varSet.find(invoke.getArguments().get(0).getIndex())];
+        String name = stringConstantsByClasses[varSet.find(invoke.getArguments().get(1).getIndex())];
+        ValueType type = classConstantsByClasses[varSet.find(invoke.getArguments().get(2).getIndex())];
+        if (!(target instanceof ValueType.Object) || name == null || type != ValueType.INTEGER
+                || !isLocalLookup(invoke)) {
+            return;
+        }
+        String owner = ((ValueType.Object) target).getClassName();
+        ClassReader cls = context.getHierarchy().getClassSource().get(owner);
+        if (cls == null) {
+            emitException(invoke, NoClassDefFoundError.class);
+            return;
+        }
+        FieldReader field = cls.getField(name);
+        if (field == null || field.getType() != type) {
+            emitException(invoke, NoSuchFieldException.class);
+            return;
+        }
+        boolean samePackage = owner.substring(0, owner.lastIndexOf('.') + 1)
+                .equals(caller.substring(0, caller.lastIndexOf('.') + 1));
+        boolean accessible = owner.equals(caller) || (samePackage && field.getLevel() != AccessLevel.PRIVATE)
+                || (cls.getLevel() == AccessLevel.PUBLIC && field.getLevel() == AccessLevel.PUBLIC);
+        if (!accessible || field.hasModifier(ElementModifier.STATIC)) {
+            emitException(invoke, IllegalAccessException.class);
+            return;
+        }
+        if (!field.hasModifier(ElementModifier.FINAL)) {
+            replaceWithUpdater(invoke, getPrimitiveUpdaterClass(context, field, VarHandle.class.getName()));
+        }
+    }
+
+    private boolean isLocalLookup(InvokeInstruction invoke) {
+        for (Instruction insn = invoke.getPrevious(); insn != null; insn = insn.getPrevious()) {
+            if (insn instanceof InvokeInstruction) {
+                InvokeInstruction call = (InvokeInstruction) insn;
+                if (call.getReceiver() == invoke.getInstance() && LOOKUP.equals(call.getMethod())) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private void specializeVarHandleCall(InvokeInstruction invoke) {
+        // javac uses the concrete coordinate type in signature-polymorphic descriptors.
+        MethodReference method = invoke.getMethod();
+        if (method.parameterCount() == 0 || !(method.parameterType(0) instanceof ValueType.Object)) {
+            return;
+        }
+        ValueType[] signature = method.getSignature();
+        signature[0] = ValueType.object(Object.class.getName());
+        invoke.setMethod(new MethodReference(method.getClassName(), method.getName(), signature));
+    }
+
     private void transformPrimitiveUpdater(Program program, InvokeInstruction invoke, String superclass,
             ValueType primitiveType, ClassHolderTransformerContext context) {
         prepare(program);
@@ -351,8 +426,15 @@ public class ReflectionTransformer implements ClassHolderTransformer {
             return;
         }
 
-        var updaterClassName = getPrimitiveUpdaterClass(context, field, superclass);
-        var getField = new GetFieldInstruction();
+        replaceWithUpdater(invoke, getPrimitiveUpdaterClass(context, field, superclass));
+    }
+
+    private void replaceWithUpdater(InvokeInstruction invoke, String updaterClassName) {
+        if (invoke.getReceiver() == null) {
+            invoke.delete();
+            return;
+        }
+        GetFieldInstruction getField = new GetFieldInstruction();
         getField.setField(new FieldReference(updaterClassName, "INSTANCE"));
         getField.setFieldType(ValueType.object(updaterClassName));
         getField.setLocation(invoke.getLocation());
@@ -362,13 +444,15 @@ public class ReflectionTransformer implements ClassHolderTransformer {
 
     private String getPrimitiveUpdaterClass(ClassHolderTransformerContext context, FieldReader field,
             String superclass) {
-        var key = field.getReference().toString();
-        return updaterClasses.computeIfAbsent(key, k -> createPrimitiveUpdaterClass(context, field, superclass));
+        String key = superclass + ":" + field.getReference();
+        return updaterClasses.computeIfAbsent(key,
+                (String ignored) -> createPrimitiveUpdaterClass(context, field, superclass));
     }
 
     private String createPrimitiveUpdaterClass(ClassHolderTransformerContext context, FieldReader field,
             String superclass) {
-        var className = field.getOwnerName() + "$" + field.getName() + "$_AtomicUpdater$";
+        String suffix = superclass.equals(VarHandle.class.getName()) ? "$_VarHandle$" : "$_AtomicUpdater$";
+        String className = field.getOwnerName() + "$" + field.getName() + suffix;
         var updaterClass = new ClassHolder(className);
         updaterClass.setLevel(AccessLevel.PUBLIC);
         updaterClass.setParent(superclass);
@@ -415,7 +499,9 @@ public class ReflectionTransformer implements ClassHolderTransformer {
 
         cls.addMethod(createConstructor(cls, hierarchy));
         cls.addMethod(createInitializer(cls, hierarchy));
-        cls.addMethod(createCheck(targetClassName, hierarchy));
+        Class<?> nullError = VarHandle.class.getName().equals(cls.getParent())
+                ? NullPointerException.class : ClassCastException.class;
+        cls.addMethod(createCheck(targetClassName, hierarchy, nullError));
     }
 
     private MethodHolder createConstructor(ClassHolder cls, ClassHierarchy hierarchy) {
@@ -441,7 +527,7 @@ public class ReflectionTransformer implements ClassHolderTransformer {
         return initializer;
     }
 
-    private MethodHolder createCheck(String targetClassName, ClassHierarchy hierarchy) {
+    private MethodHolder createCheck(String targetClassName, ClassHierarchy hierarchy, Class<?> nullError) {
         var method = new MethodHolder("check", ValueType.object("java.lang.Object"),
                 ValueType.object(targetClassName));
         method.setLevel(AccessLevel.PRIVATE);
@@ -450,7 +536,7 @@ public class ReflectionTransformer implements ClassHolderTransformer {
         var pe = ProgramEmitter.create(method, hierarchy);
         var instance = pe.var(1, ValueType.object("java.lang.Object"));
         pe.when(instance.isNull()).thenDo(() -> {
-            pe.construct(ClassCastException.class).raise();
+            pe.construct(nullError).raise();
         });
         instance.cast(ValueType.object(targetClassName)).returnValue();
 

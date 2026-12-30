@@ -572,6 +572,17 @@ public final class TMath extends TObject {
         return result;
     }
 
+    public static long multiplyHigh(long a, long b) {
+        // Only the high words carry a sign. Fold the low product's carry into the cross terms.
+        long highA = a >> 32;
+        long highB = b >> 32;
+        long lowA = a & 0xffffffffL;
+        long lowB = b & 0xffffffffL;
+        long middle = highA * lowB + ((lowA * lowB) >>> 32);
+        long carry = (lowA * highB + (middle & 0xffffffffL)) >> 32;
+        return highA * highB + (middle >> 32) + carry;
+    }
+
     public static int multiplyExact(int a, int b) {
         if (b == 1) {
             return a;

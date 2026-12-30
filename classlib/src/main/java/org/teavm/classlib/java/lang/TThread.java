@@ -152,6 +152,11 @@ public class TThread extends TObject implements TRunnable {
         join(0);
     }
 
+    public static void onSpinWait() {
+        // A cooperative worker must let the thread it is waiting for make progress.
+        TThread.yield();
+    }
+
     public static void yield() {
         TThread currentThread = currentThread();
         if (PlatformDetector.isWebAssemblyGC()) {

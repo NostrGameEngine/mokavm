@@ -16,6 +16,21 @@
 package org.teavm.classlib.java.lang.invoke;
 
 public class TMethodHandles {
+    private TMethodHandles() {
+    }
+
+    public static Lookup lookup() {
+        return new Lookup();
+    }
+
     public static final class Lookup {
+        private Lookup() {
+        }
+
+        public TVarHandle findVarHandle(Class<?> owner, String name, Class<?> type)
+                throws NoSuchFieldException, IllegalAccessException {
+            // ReflectionTransformer resolves constant field lookups before dependency analysis.
+            throw new UnsupportedOperationException("Expected a constant instance int field lookup");
+        }
     }
 }
