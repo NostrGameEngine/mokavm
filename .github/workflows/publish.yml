@@ -15,7 +15,7 @@ jobs:
     name: Publish to Maven Central
     if: >-
       github.repository == 'NostrGameEngine/mokavm' &&
-      (github.event_name == 'release' || vars.NGE_PUBLISH_SNAPSHOTS == 'true')
+      (github.event_name == 'release' || github.event_name == 'push')
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
